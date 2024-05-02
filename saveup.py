@@ -18,6 +18,13 @@ import requests
 import gtt_updates
 import io_lib, iomsg
 import matolib
+import logging
+
+from concurrent.futures import ThreadPoolExecutor, wait
+
+executor = ThreadPoolExecutor(3)
+
+LOGGER= None
 
 BASE_NAME_OUT = "updates_{}.msgpack.zstd"
 OUT_FOLDER="data"
@@ -26,10 +33,6 @@ HOUR_CUT=(3,45)
 MAX_UPDATES=130_000
 
 HOURS_REMAKE_SESS = 0.6
-
-from concurrent.futures import ThreadPoolExecutor, wait
-
-executor = ThreadPoolExecutor(3)
 
 PATTERNS_FUT = []
 TRIPS_FUT = []
@@ -44,8 +47,20 @@ def create_mparser():
 
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--no-data", action="store_true",dest="no_data")
+    parser.add_argument("-j","--journal", dest="journal",action="store_true", help="Save log with systemd journal")
+    parser.add_argument("-lf","--logfile", dest="logfile", default="", help="File to save log to")
 
     return parser
+
+def loginfo(message):
+    global LOGGER
+    LOGGER.info(message)
+def logdebug(message):
+    global LOGGER
+    if LOGGER is not None:
+        LOGGER.debug(message)
+    else:
+        print(message)
 
 def download_patternInfo(patterncode):
     global PATTERNS_DOWN
@@ -72,7 +87,7 @@ def download_patternInfo(patterncode):
             #PATTERNS_DOWN[code] = pattern
         
     except Exception as e:
-        print(f"Cannot download pattern {patterncode}, ex: {e}", file=sys.stderr)
+        logdebug(f"Cannot download pattern {patterncode}, ex: {e}", file=sys.stderr)
 
 def last_pattern_timestamp(patts):
     t=-3
@@ -113,7 +128,7 @@ def download_tripinfo(gtfsname, lineid):
     except Exception as e:
         ### nothing work
         #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
-        print(f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}",file=sys.stderr)
+        logdebug(f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}",file=sys.stderr)
 
 def save_patterns_done(patterns_file):
     global PATTERNS_FUT, PATTERNS_DOWN
@@ -122,7 +137,7 @@ def save_patterns_done(patterns_file):
         PATTERNS_FUT = list(filter(lambda x: not x.done(),PATTERNS_FUT))
         t = time.time()
         io_lib.save_json_zstd(patterns_file,PATTERNS_DOWN, level=5)
-        print(f"Saved the patterns in {time.time()-t:.3f} s")
+        loginfo(f"Saved the patterns in {time.time()-t:.3f} s")
 
 def save_trips_need(trips_file):
     global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED
@@ -133,7 +148,7 @@ def save_trips_need(trips_file):
             ## save patterns
             t = time.time()
             io_lib.save_json_zstd(trips_file,TRIPS_DOWN, level=6)
-            print(f"Saved the trips in {time.time()-t:.3f} s")
+            loginfo(f"Saved the trips in {time.time()-t:.3f} s")
             N_TRIPS_SAVED = len(TRIPS_DOWN)
 
 
@@ -186,7 +201,7 @@ class Update:
         try:
             return self.data["start_date"]
         except:
-            print("Update has no start_date")
+            logdebug("Update has no start_date")
             return "00000000"
 
 Result = namedtuple("Result", ["data","error"])
@@ -199,25 +214,25 @@ def get_parse_updates(session=None, ntries=40):
             data = gtt_updates.get_updates(session=session)
             gotit = True
         except urllib.error.HTTPError as e:
-            print("Got "+e.msg+" , Retrying")
+            logdebug("Got "+e.msg+" , Retrying")
         except http.client.RemoteDisconnected as e:
-            print("Remote disconnected, Retrying")
+            logdebug("Remote disconnected, Retrying")
         except Exception as ex:
-            print(f"Generic error: {ex}, retrying")
+            logdebug(f"Generic error: {ex}, retrying")
         finally:
             count+=1
 
     if not gotit:
         warn(f"Cannot get an update after {ntries} trials")
-        print(f"Cannot get an update after {ntries} trials")
+        logdebug(f"Cannot get an update after {ntries} trials")
         return Result(tuple(),"TRIALOUT")
 
     keys = data.keys()
     if len(keys)>2 or "header" not in keys or "entity" not in keys:
-        print(keys)
+        logdebug(keys)
     
     if "entity" not in keys:
-        print("NO PAYLOAD")
+        logdebug("NO PAYLOAD")
         return Result(tuple(), "EMPTY")
 
     return Result((Update(d) for d in data["entity"]), None)
@@ -234,7 +249,7 @@ def process_updates(ups_set):
     return  [x.data for x in gen]
 
 def save_updates_file(increm_list, outname):
-    print("Saving...", end=" ")
+    print("Saving...", end="")
     t = time.time()
     #gen = sorted(fin_set, key=lambda x: x.timest)
     
@@ -243,7 +258,30 @@ def save_updates_file(increm_list, outname):
     iomsg.save_msgpack_zstd(outname, increm_list, level=5)
     #[x.data for x in gen])
     tsave = time.time()-t
-    print(f"took {tsave:4.3f} s")
+    loginfo(f"Saving updates took {tsave:4.3f} s")
+
+def setup_logging(args):
+    global LOGGER
+    LOGGER = logging.getLogger("gtt_gtfs_updates")
+    LOGGER.setLevel(logging.DEBUG)
+
+    fmtr = logging.Formatter(fmt='%(asctime)s -- %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
+    if args.journal:
+        from systemd.journal import JournalHandler
+        handler = JournalHandler(SYSLOG_IDENTIFIER="gttGtfsUpdatesSaver")
+        handler.setLevel(logging.INFO)
+    else:
+        handler = logging.StreamHandler()
+        handler.setLevel(logging.DEBUG)
+        handler.setFormatter(fmtr)
+    
+    LOGGER.addHandler(handler)
+    if args.logfile != "":
+        h2 = logging.FileHandler(args.logfile)
+        h2.setLevel(logging.DEBUG)
+        h2.setFormatter(fmtr)
+        LOGGER.addHandler(h2)
+
 
 def make_filename(outfold):
     this_date = datetime.datetime.today()
@@ -258,9 +296,12 @@ def main(argv):
 
     args = parser.parse_args(argv[1:])
     debug_run = True if args.debug else False
+
+    setup_logging(args)
+
     no_data = args.no_data
     if no_data:
-        print("Will not download additional data on trips")
+        loginfo("Will not download additional data on trips")
 
     m_session = requests.Session()
     starttime = int(time.time())
@@ -268,7 +309,7 @@ def main(argv):
     ts_cut = get_cut_date().timestamp()
     if ts_cut < starttime:
         date_next = get_cut_date(next_day=True)
-        print("Updating saving date to", date_next)
+        loginfo(f"Updating saving date to {date_next}")
         ts_cut = date_next.timestamp()
     outfold = Path(OUT_FOLDER)
         
@@ -278,16 +319,16 @@ def main(argv):
     if(PATTERNS_FNAME.exists()):
         PATTERNS_DOWN = io_lib.read_json_zstd(PATTERNS_FNAME)
     else:
-        print("No patterns file")
+        loginfo("No patterns file")
         PATTERNS_DOWN = {}
 
     if(TRIPS_FNAME.exists()):
         TRIPS_DOWN = io_lib.read_json_zstd(TRIPS_FNAME)
         DOWNLOADED_TRIPS = set(t["gtfsId"] for t in TRIPS_DOWN)
-        print(f"Loaded {len(DOWNLOADED_TRIPS)} trips")
+        loginfo(f"Loaded {len(DOWNLOADED_TRIPS)} trips")
 
     else:
-        print("No trips file")
+        loginfo("No trips file")
         TRIPS_DOWN = []
         DOWNLOADED_TRIPS = set()
 
@@ -310,7 +351,7 @@ def main(argv):
     try:
         while True:
         
-            print(format_date_sec(mdate), "\t", f"{len(fin_updates)}, tr:{len(TRIPS_DOWN)}, pat:{len(PATTERNS_DOWN)}")
+            loginfo(f"Num updates: {len(fin_updates):6d} trips:{len(TRIPS_DOWN):4d}, pat:{len(PATTERNS_DOWN):4d}")
 
             time.sleep(TIME_SLEEP)
             gotnewdata = False
@@ -322,18 +363,18 @@ def main(argv):
                         gotnewdata = True
                         last_up_t = time.time()
                     elif newres.error == "TRIALOUT":
-                        print("Remake session and retry")
+                        loginfo("Remake session and retry")
                         m_session = requests.Session()
                         tsess = time.time()
                     else:
-                        if newres.error!= "EMPTY": print("ERROR: "+newres.error)
+                        if newres.error!= "EMPTY": logdebug("ERROR: "+newres.error)
                         else: 
                             time.sleep(2)
                         diff_lup=int(time.time()-last_up_t)
                         if diff_lup > 30:
-                            print("last update: "+str(datetime.timedelta(seconds=diff_lup))+" ago")
+                            loginfo("last update: "+str(datetime.timedelta(seconds=diff_lup))+" ago")
                 except (requests.exceptions.ConnectionError, requests.exceptions.RequestException):
-                    print("Error, Remake session")
+                    loginfo("Error, Remake session")
                     m_session = requests.Session()
                     tsess = time.time()
             ## find ones that have to be added
@@ -362,12 +403,12 @@ def main(argv):
                 executor.submit(save_trips_need, TRIPS_FNAME)
                 if get_pattern_fname(outfold) != PATTERNS_FNAME:
                     ## update patterns name
-                    print("Changing patterns file")
+                    loginfo("Changing patterns file")
                     PATTERNS_FNAME = get_pattern_fname(outfold)
                     PATTERNS_DOWN = {}
                 if get_trips_mapname(outfold) != TRIPS_FNAME:
                     ## update patterns name
-                    print("Changing trips file")
+                    loginfo("Changing trips file")
                     TRIPS_FNAME = get_trips_mapname(outfold)
                     TRIPS_DOWN = []
                     DOWNLOADED_TRIPS = set()
@@ -377,18 +418,18 @@ def main(argv):
                 if mtimestamp > ts_cut:
                     assert get_cut_date().timestamp() < mtimestamp
                     date_next = get_cut_date(next_day=True)
-                    print("Updating saving date to", date_next)
+                    loginfo("Updating saving date to", date_next)
                     ts_cut = date_next.timestamp()
                 
                 FILE_SAVE = make_filename(outfold) #outfold / Path(BASE_NAME_OUT.format(mtimestamp))
                 fin_updates = set()
                 UPDATES_OUT = []
             if time.time() - tsess > HOURS_REMAKE_SESS*3600:
-                print("Remaking session")
+                loginfo("Remaking session")
                 m_session = requests.Session()
                 tsess = time.time()
     except KeyboardInterrupt:
-        print("Caught KeyboardInterrupt")
+        loginfo("Caught KeyboardInterrupt")
         save_updates_file(UPDATES_OUT, FILE_SAVE)
         save_trips_need(TRIPS_FNAME)
         save_patterns_done(PATTERNS_FNAME)
