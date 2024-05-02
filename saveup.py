@@ -249,7 +249,7 @@ def process_updates(ups_set):
     return  [x.data for x in gen]
 
 def save_updates_file(increm_list, outname):
-    print("Saving...", end="")
+    #print("Saving...", end="")
     t = time.time()
     #gen = sorted(fin_set, key=lambda x: x.timest)
     
