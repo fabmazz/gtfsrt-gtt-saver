@@ -408,8 +408,8 @@ def main(argv):
                     PATTERNS_DOWN = {}
                 if get_trips_mapname(outfold) != TRIPS_FNAME:
                     ## update patterns name
-                    loginfo("Changing trips file")
                     TRIPS_FNAME = get_trips_mapname(outfold)
+                    loginfo(f"Changing trips file: {TRIPS_FNAME}")
                     TRIPS_DOWN = []
                     DOWNLOADED_TRIPS = set()
 
@@ -418,7 +418,7 @@ def main(argv):
                 if mtimestamp > ts_cut:
                     assert get_cut_date().timestamp() < mtimestamp
                     date_next = get_cut_date(next_day=True)
-                    loginfo("Updating saving date to", date_next)
+                    loginfo(f"Updating saving date to {date_next}")
                     ts_cut = date_next.timestamp()
                 
                 FILE_SAVE = make_filename(outfold) #outfold / Path(BASE_NAME_OUT.format(mtimestamp))
