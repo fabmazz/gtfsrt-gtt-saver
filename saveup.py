@@ -157,9 +157,11 @@ format_date_day =  lambda date : f"{date.year}{date.month:02d}{date.day:02d}"
 format_date_halfmonth =  lambda date : f"{date.year}{date.month:02d}00" if date.day < 15 else f"{date.year}{date.month:02d}15"
 format_date_sec = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}{date.second:02d}"
 
+get_patterns_fname = lambda dt: f"patterns_{format_date_halfmonth(dt)}.json.zstd"
+get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
 
-get_pattern_fname = lambda outfold: outfold/f"patterns_{format_date_halfmonth(datetime.datetime.now())}.json.zstd"
-get_trips_mapname = lambda outfold: outfold/f"trips_{io_lib.format_date_twodays(datetime.datetime.now())}.json.zstd"
+get_trips_fname = lambda dt: f"trips_{io_lib.format_date_twodays(dt)}.json.zstd"
+get_trips_fname_path = lambda outfold,dt: outfold/ get_trips_fname(dt)
 
 #def get_string_name_day()
 
@@ -312,9 +314,9 @@ def main(argv):
         loginfo(f"Updating saving date to {date_next}")
         ts_cut = date_next.timestamp()
     outfold = Path(OUT_FOLDER)
-        
-    PATTERNS_FNAME = get_pattern_fname(outfold)
-    TRIPS_FNAME = get_trips_mapname(outfold)
+    timenow = datetime.datetime.now()
+    PATTERNS_FNAME = get_pattern_fname_path(outfold, timenow)
+    TRIPS_FNAME = get_trips_fname_path(outfold, timenow)
 
     if(PATTERNS_FNAME.exists()):
         PATTERNS_DOWN = io_lib.read_json_zstd(PATTERNS_FNAME)
@@ -401,14 +403,16 @@ def main(argv):
                 #save_patterns_done(PATTERNS_FNAME)
                 #save_trips_need(TRIPS_FNAME)
                 executor.submit(save_trips_need, TRIPS_FNAME)
-                if get_pattern_fname(outfold) != PATTERNS_FNAME:
+                datet = datetime.datetime.now()
+                if get_pattern_fname_path(outfold,datet).name != PATTERNS_FNAME.name:
                     ## update patterns name
                     loginfo("Changing patterns file")
-                    PATTERNS_FNAME = get_pattern_fname(outfold)
+                    PATTERNS_FNAME = get_pattern_fname_path(outfold, datet)
                     PATTERNS_DOWN = {}
-                if get_trips_mapname(outfold) != TRIPS_FNAME:
+                if get_trips_fname_path(outfold,datet).name != TRIPS_FNAME.name:
                     ## update patterns name
-                    TRIPS_FNAME = get_trips_mapname(outfold)
+
+                    TRIPS_FNAME = get_trips_fname_path(outfold, datet)
                     loginfo(f"Changing trips file: {TRIPS_FNAME}")
                     TRIPS_DOWN = []
                     DOWNLOADED_TRIPS = set()
