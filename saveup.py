@@ -130,8 +130,8 @@ def download_tripinfo(gtfsname, lineid):
         #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
         logdebug(f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}",file=sys.stderr)
 
-def save_patterns_done(patterns_file):
-    global PATTERNS_FUT, PATTERNS_DOWN
+def save_patterns_done(patterns_file, reset_saving=False):
+    global PATTERNS_FUT, PATTERNS_DOWN, OUT_FOLDER
     res = wait(PATTERNS_FUT)
     with PATTERNS_LOCK:
         PATTERNS_FUT = list(filter(lambda x: not x.done(),PATTERNS_FUT))
@@ -139,8 +139,14 @@ def save_patterns_done(patterns_file):
         io_lib.save_json_zstd(patterns_file,PATTERNS_DOWN, level=5)
         loginfo(f"Saved the patterns in {time.time()-t:.3f} s")
 
-def save_trips_need(trips_file):
-    global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED
+        if reset_saving:
+             loginfo("Reset patterns")
+             #PATTERNS_FNAME = get_pattern_fname_path(Path(OUT_FOLDER), datetime.datetime.now())
+             PATTERNS_DOWN = {}
+
+
+def save_trips_need(trips_file, reset_trips=False):
+    global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED, DOWNLOADED_TRIPS
     res = wait(TRIPS_FUT)
     with TRIPS_LOCK:
         TRIPS_FUT = list(filter(lambda x: not x.done(),TRIPS_FUT))
@@ -150,6 +156,10 @@ def save_trips_need(trips_file):
             io_lib.save_json_zstd(trips_file,TRIPS_DOWN, level=6)
             loginfo(f"Saved the trips in {time.time()-t:.3f} s")
             N_TRIPS_SAVED = len(TRIPS_DOWN)
+
+        if reset_trips:
+            TRIPS_DOWN = []
+            DOWNLOADED_TRIPS = set()
 
 
 format_date = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}"
@@ -399,23 +409,25 @@ def main(argv):
                 ## save the updates
                 save_updates_file(UPDATES_OUT, FILE_SAVE)
             if count % 15 == 0:
-                executor.submit(save_patterns_done, PATTERNS_FNAME)
+                
                 #save_patterns_done(PATTERNS_FNAME)
                 #save_trips_need(TRIPS_FNAME)
-                executor.submit(save_trips_need, TRIPS_FNAME)
                 datet = datetime.datetime.now()
-                if get_pattern_fname_path(outfold,datet).name != PATTERNS_FNAME.name:
+                ##PATTERNS
+                reset_patterns = get_pattern_fname_path(outfold,datet).name != PATTERNS_FNAME.name
+                executor.submit(save_patterns_done, PATTERNS_FNAME, reset_patterns)
+                if reset_patterns:
                     ## update patterns name
-                    loginfo("Changing patterns file")
                     PATTERNS_FNAME = get_pattern_fname_path(outfold, datet)
-                    PATTERNS_DOWN = {}
-                if get_trips_fname_path(outfold,datet).name != TRIPS_FNAME.name:
-                    ## update patterns name
+                    loginfo(f"Changing patterns file: {PATTERNS_FNAME}")
 
+                ##TRIPS
+                reset_trips = get_trips_fname_path(outfold,datet).name != TRIPS_FNAME.name
+                executor.submit(save_trips_need, TRIPS_FNAME, reset_trips)
+                if reset_trips:
+                    ## update patterns name
                     TRIPS_FNAME = get_trips_fname_path(outfold, datet)
                     loginfo(f"Changing trips file: {TRIPS_FNAME}")
-                    TRIPS_DOWN = []
-                    DOWNLOADED_TRIPS = set()
 
             if rotate_file_save:
                 ### UPDATE HOUR TO SAVE
