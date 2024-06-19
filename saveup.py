@@ -19,6 +19,7 @@ import gtt_updates
 import io_lib, iomsg
 import matolib
 import logging
+import signal
 
 from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -39,6 +40,12 @@ TRIPS_FUT = []
 PATTERNS_LOCK = Lock()
 TRIPS_LOCK = Lock()
 N_TRIPS_SAVED = 0
+
+### EXIT WITH SYSTEMD
+def handle_exit(sig, frame):
+    raise SystemExit()
+
+signal.signal(signal.SIGTERM, handle_exit)
 
 
 def create_mparser():
@@ -444,11 +451,12 @@ def main(argv):
                 loginfo("Remaking session")
                 m_session = requests.Session()
                 tsess = time.time()
-    except KeyboardInterrupt:
-        loginfo("Caught KeyboardInterrupt")
+    except (KeyboardInterrupt, SystemExit):
+        loginfo("Have to shutdown, saving files")
         save_updates_file(UPDATES_OUT, FILE_SAVE)
         save_trips_need(TRIPS_FNAME)
         save_patterns_done(PATTERNS_FNAME)
+        loginfo("All done")
     #print([hash(l) for l in v])
 if __name__ == '__main__':
     main(sys.argv)
