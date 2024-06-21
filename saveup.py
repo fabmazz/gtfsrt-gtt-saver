@@ -167,6 +167,7 @@ def save_trips_need(trips_file, reset_trips=False):
         if reset_trips:
             TRIPS_DOWN = []
             DOWNLOADED_TRIPS = set()
+            N_TRIPS_SAVED = 0
 
 
 format_date = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}"
