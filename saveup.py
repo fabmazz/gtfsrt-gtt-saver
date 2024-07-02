@@ -41,6 +41,18 @@ PATTERNS_LOCK = Lock()
 TRIPS_LOCK = Lock()
 N_TRIPS_SAVED = 0
 
+format_date = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}"
+format_date_day =  lambda date : f"{date.year}{date.month:02d}{date.day:02d}"
+format_date_halfmonth =  lambda date : f"{date.year}{date.month:02d}00" if date.day < 15 else f"{date.year}{date.month:02d}15"
+format_date_sec = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}{date.second:02d}"
+
+format_date_pattern = format_date_halfmonth
+get_patterns_fname = lambda dt: f"patterns_{format_date_pattern(dt)}.json.zstd"
+get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
+
+get_trips_fname = lambda dt: f"trips_{io_lib.format_date_twodays(dt)}.json.zstd"
+get_trips_fname_path = lambda outfold,dt: outfold/ get_trips_fname(dt)
+
 ### EXIT WITH SYSTEMD
 def handle_exit(sig, frame):
     raise SystemExit()
@@ -115,9 +127,10 @@ def download_tripinfo(gtfsname, lineid):
         return
     try:
         trip_d = matolib.get_trip_info(gtfsid)
-
+        md = datetime.datetime.now()
         tripelm = dict(gtfsId=trip_d["gtfsId"], serviceId=trip_d["serviceId"], headsign=trip_d["tripHeadsign"],
-                               routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"])
+                               routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"],
+                               patternDate=format_date_pattern(md))
         #print(f"Download trip {gtfsid} info, route {lineid}")
         with TRIPS_LOCK:
             TRIPS_DOWN.append(tripelm)
@@ -135,7 +148,7 @@ def download_tripinfo(gtfsname, lineid):
     except Exception as e:
         ### nothing work
         #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
-        logdebug(f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}",file=sys.stderr)
+        logdebug(f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}")
 
 def save_patterns_done(patterns_file, reset_saving=False):
     global PATTERNS_FUT, PATTERNS_DOWN, OUT_FOLDER
@@ -169,17 +182,6 @@ def save_trips_need(trips_file, reset_trips=False):
             DOWNLOADED_TRIPS = set()
             N_TRIPS_SAVED = 0
 
-
-format_date = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}"
-format_date_day =  lambda date : f"{date.year}{date.month:02d}{date.day:02d}"
-format_date_halfmonth =  lambda date : f"{date.year}{date.month:02d}00" if date.day < 15 else f"{date.year}{date.month:02d}15"
-format_date_sec = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}{date.second:02d}"
-
-get_patterns_fname = lambda dt: f"patterns_{format_date_halfmonth(dt)}.json.zstd"
-get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
-
-get_trips_fname = lambda dt: f"trips_{io_lib.format_date_twodays(dt)}.json.zstd"
-get_trips_fname_path = lambda outfold,dt: outfold/ get_trips_fname(dt)
 
 #def get_string_name_day()
 
