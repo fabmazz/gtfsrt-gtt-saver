@@ -310,7 +310,7 @@ def make_filename(outfold):
 
 
 def main(argv):
-    global PATTERNS_DOWN, DOWNLOADED_TRIPS, TRIPS_DOWN
+    global PATTERNS_DOWN, DOWNLOADED_TRIPS, TRIPS_DOWN, TRIPS_FNAME, PATTERNS_FNAME
 
     parser=create_mparser()
 
@@ -459,5 +459,7 @@ def main(argv):
         save_patterns_done(PATTERNS_FNAME)
         loginfo("All done")
     #print([hash(l) for l in v])
+
+
 if __name__ == '__main__':
     main(sys.argv)
