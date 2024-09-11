@@ -41,3 +41,15 @@ def read_json_zstd(f):
 def format_date_twodays(date):
     day_p = date.day if date.day % 2 == 1 else date.day-1
     return f"{date.year}{date.month:02d}{day_p:02d}"
+
+def update_set_outage_date(log_nodata, last_tup, current_time):
+    append = False
+    if (len(log_nodata) ==0):
+        append = True
+    elif log_nodata[-1]["time_from"] == last_tup:
+        log_nodata[-1]["time_to"] = current_time
+    else:
+        append = True
+    
+    if append:
+        log_nodata.append({"time_from": last_tup, "time_to":current_time})

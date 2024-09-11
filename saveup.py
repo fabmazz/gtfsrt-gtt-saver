@@ -306,9 +306,14 @@ def setup_logging(args):
         LOGGER.addHandler(h2)
 
 
-def make_filename(outfold):
+def make_filename(outfold, kind="updates"):
     this_date = datetime.datetime.today()
-    outname = outfold / Path(BASE_NAME_OUT.format(format_date(this_date)))
+    if kind =="updates":
+        outname = outfold / Path(BASE_NAME_OUT.format(format_date(this_date)))
+    elif kind == "log_no_data":
+        outname = outfold / Path(f"log_nodata_{format_date(this_date)}.json.zstd")
+    else:
+        raise ValueError(f"kind {kind} not recognised")
     return outname
 
 
@@ -368,6 +373,7 @@ def main(argv):
 
     fin_updates = set(firstres.data)
     UPDATES_OUT = process_updates(fin_updates)
+    LOG_NO_DATA = []
     count = 1
     
     if not outfold.exists():
@@ -375,42 +381,57 @@ def main(argv):
     
     #this_date = datetime.datetime.today()
     FILE_SAVE = make_filename(outfold)
+    LOG_NO_DATA_FILE = make_filename(outfold, "log_no_data")
     mtimestamp = int(time.time())
     mdate = datetime.datetime.today()
 
         
     ### begin
     try:
+        diff_lup = -1
+        last_up_t = int(time.time())
+        isstartworking = False
         while True:
         
             loginfo(f"Num updates: {len(fin_updates):6d} trips:{len(TRIPS_DOWN):4d}, pat:{len(PATTERNS_DOWN):4d}")
 
             time.sleep(TIME_SLEEP)
             gotnewdata = False
-            if TIME_LAST_PING > 0 and  (int(time.time()) - TIME_LAST_PING) > 4*60:
-                ## ping again
-                io_lib.ping_url(URL_PING)
-                TIME_LAST_PING = int(time.time())
-
-            last_up_t = time.time()
-
+            
+            MAXC  = 15
+            cempty = 0
             while gotnewdata is False:
+                if TIME_LAST_PING > 0 and  (int(time.time()) - TIME_LAST_PING) > 4*60:
+                    ## ping again
+                    io_lib.ping_url(URL_PING)
+                    TIME_LAST_PING = int(time.time())
                 try:
                     newres = get_parse_updates(m_session)
                     if newres.error == None:
                         gotnewdata = True
-                        last_up_t = time.time()
+                        diff_lup  = time.time()-last_up_t
+                        if diff_lup > 30:
+                            io_lib.update_set_outage_date(LOG_NO_DATA, last_up_t, int(time.time()))
+                        last_up_t = int(time.time())
                     elif newres.error == "TRIALOUT":
                         loginfo("Remake session and retry")
                         m_session = requests.Session()
                         tsess = time.time()
                     else:
-                        if newres.error!= "EMPTY": logdebug("ERROR: "+newres.error)
+                        cempty+=1
+
+                        if newres.error!= "EMPTY": 
+                            logdebug("ERROR: "+newres.error)
                         else: 
                             time.sleep(2)
                         diff_lup=int(time.time()-last_up_t)
                         if diff_lup > 30:
+                            io_lib.update_set_outage_date(LOG_NO_DATA, last_up_t, int(time.time()))
                             loginfo("last update: "+str(datetime.timedelta(seconds=diff_lup))+" ago")
+                        if cempty >= MAXC:
+                            ## exit loop
+                            gotnewdata = True
+
                 except (requests.exceptions.ConnectionError, requests.exceptions.RequestException):
                     loginfo("Error, Remake session")
                     m_session = requests.Session()
@@ -434,6 +455,7 @@ def main(argv):
             if count % 10 == 0 or rotate_file_save:
                 ## save the updates
                 save_updates_file(UPDATES_OUT, FILE_SAVE)
+                io_lib.save_json_zstd(LOG_NO_DATA_FILE, LOG_NO_DATA, level=5)
             if count % 15 == 0:
                 
                 #save_patterns_done(PATTERNS_FNAME)
@@ -464,8 +486,10 @@ def main(argv):
                     ts_cut = date_next.timestamp()
                 
                 FILE_SAVE = make_filename(outfold) #outfold / Path(BASE_NAME_OUT.format(mtimestamp))
+                LOG_NO_DATA_FILE = make_filename(outfold, "log_no_data")
                 fin_updates = set()
                 UPDATES_OUT = []
+                LOG_NO_DATA = []
             if time.time() - tsess > HOURS_REMAKE_SESS*3600:
                 loginfo("Remaking session")
                 m_session = requests.Session()
@@ -473,6 +497,7 @@ def main(argv):
     except (KeyboardInterrupt, SystemExit):
         loginfo("Have to shutdown, saving files")
         save_updates_file(UPDATES_OUT, FILE_SAVE)
+        io_lib.save_json_zstd(LOG_NO_DATA_FILE, LOG_NO_DATA, level=5)
         save_trips_need(TRIPS_FNAME)
         save_patterns_done(PATTERNS_FNAME)
         loginfo("All done")
