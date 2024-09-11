@@ -8,8 +8,16 @@ import json
 import gzip
 import io
 import zstandard
+import requests
 
+def read_json(f, mode="r"):
+    with open(f,mode) as io:
+        data = json.load(io)
+    return data
 
+def ping_url(URL):
+    requests.get(URL)
+ 
 def save_json_gzip(fpath, obj):
     with gzip.open(fpath, "wt") as f:
         json.dump(obj, f, indent=2)

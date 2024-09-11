@@ -27,6 +27,7 @@ executor = ThreadPoolExecutor(3)
 
 LOGGER= None
 
+MONITOR_CONF = "monitoring.json"
 BASE_NAME_OUT = "updates_{}.msgpack.zstd"
 OUT_FOLDER="data"
 TIME_SLEEP = 3
@@ -320,6 +321,15 @@ def main(argv):
     debug_run = True if args.debug else False
 
     setup_logging(args)
+    try:
+        conf_monitor = io_lib.read_json(MONITOR_CONF)
+        URL_PING = conf_monitor["url_ping"]
+        io_lib.ping_url(URL_PING)
+        TIME_LAST_PING = int(time.time())
+    except:
+        print("Cannot load monitoring configuration")
+        URL_PING=""
+        TIME_LAST_PING = -10
 
     no_data = args.no_data
     if no_data:
@@ -377,7 +387,13 @@ def main(argv):
 
             time.sleep(TIME_SLEEP)
             gotnewdata = False
+            if TIME_LAST_PING > 0 and  (int(time.time()) - TIME_LAST_PING) > 4*60:
+                ## ping again
+                io_lib.ping_url(URL_PING)
+                TIME_LAST_PING = int(time.time())
+
             last_up_t = time.time()
+
             while gotnewdata is False:
                 try:
                     newres = get_parse_updates(m_session)
