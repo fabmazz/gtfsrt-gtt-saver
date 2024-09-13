@@ -330,8 +330,10 @@ def main(argv):
         conf_monitor = io_lib.read_json(MONITOR_CONF)
         UP_PINGER = io_lib.LimitedPinger(conf_monitor["url_ping"],4*60)
         UP_PINGER.ping_if_needed()
+        loginfo("Started pinger for service")
         if "url_gtt_gtfs_ping" in conf_monitor:
             GTFS_UP_PINGER = io_lib.LimitedPinger(conf_monitor["url_gtt_gtfs_ping"], 2*60)
+            loginfo("Started pinger for GTFS data")
         else:
             GTFS_UP_PINGER = None
     except:
