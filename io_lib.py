@@ -9,6 +9,7 @@ import gzip
 import io
 import zstandard
 import requests
+import time
 
 def read_json(f, mode="r"):
     with open(f,mode) as io:
@@ -53,3 +54,22 @@ def update_set_outage_date(log_nodata, last_tup, current_time):
     
     if append:
         log_nodata.append({"time_from": last_tup, "time_to":current_time})
+
+class LimitedPinger:
+    def __init__(self, url_ping, min_time) -> None:
+        self.URL = url_ping
+        self.lastping = -1
+        self.min_time = min_time
+    
+    def ping_if_needed(self, force=False):
+        if self.URL == None or self.URL == "":
+            ## do nothing
+            return
+        ping = force
+        mtime = int(time.time())
+        if not ping:
+            ping = (mtime-self.lastping) > self.min_time
+        if ping:
+            #print("Ping URL")
+            requests.get(self.URL)
+            self.lastping = mtime

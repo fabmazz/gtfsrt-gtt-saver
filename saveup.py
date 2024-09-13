@@ -328,13 +328,16 @@ def main(argv):
     setup_logging(args)
     try:
         conf_monitor = io_lib.read_json(MONITOR_CONF)
-        URL_PING = conf_monitor["url_ping"]
-        io_lib.ping_url(URL_PING)
-        TIME_LAST_PING = int(time.time())
+        UP_PINGER = io_lib.LimitedPinger(conf_monitor["url_ping"],4*60)
+        UP_PINGER.ping_if_needed()
+        if "url_gtt_gtfs_ping" in conf_monitor:
+            GTFS_UP_PINGER = io_lib.LimitedPinger(conf_monitor["url_gtt_gtfs_ping"], 2*60)
+        else:
+            GTFS_UP_PINGER = None
     except:
         print("Cannot load monitoring configuration")
-        URL_PING=""
-        TIME_LAST_PING = -10
+        UP_PINGER=io_lib.LimitedPinger(None,10000)
+        GTFS_UP_PINGER = None
 
     no_data = args.no_data
     if no_data:
@@ -401,10 +404,7 @@ def main(argv):
             MAXC  = 15
             cempty = 0
             while gotnewdata is False:
-                if TIME_LAST_PING > 0 and  (int(time.time()) - TIME_LAST_PING) > 4*60:
-                    ## ping again
-                    io_lib.ping_url(URL_PING)
-                    TIME_LAST_PING = int(time.time())
+                UP_PINGER.ping_if_needed()
                 try:
                     newres = get_parse_updates(m_session)
                     if newres.error == None:
@@ -413,6 +413,8 @@ def main(argv):
                         if diff_lup > 30:
                             io_lib.update_set_outage_date(LOG_NO_DATA, last_up_t, int(time.time()))
                         last_up_t = int(time.time())
+                        if GTFS_UP_PINGER != None:
+                            GTFS_UP_PINGER.ping_if_needed()
                     elif newres.error == "TRIALOUT":
                         loginfo("Remake session and retry")
                         m_session = requests.Session()
