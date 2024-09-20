@@ -89,6 +89,7 @@ query_pat="""
         gtfsId
         lat
         lon
+        name
       }
       patternGeometry{
         length
