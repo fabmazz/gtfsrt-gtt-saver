@@ -19,6 +19,8 @@ import gtt_updates
 import io_lib, iomsg
 import matolib
 import logging
+import logging.handlers
+
 import signal
 
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -300,10 +302,14 @@ def setup_logging(args):
     
     LOGGER.addHandler(handler)
     if args.logfile != "":
-        h2 = logging.FileHandler(args.logfile)
+        h2 = logging.handlers.RotatingFileHandler(args.logfile,maxBytes=10*1024*1024,backupCount=100)
         h2.setLevel(logging.DEBUG)
         h2.setFormatter(fmtr)
         LOGGER.addHandler(h2)
+
+        return h2
+    else:
+        return None
 
 
 def make_filename(outfold, kind="updates"):
@@ -325,7 +331,7 @@ def main(argv):
     args = parser.parse_args(argv[1:])
     debug_run = True if args.debug else False
 
-    setup_logging(args)
+    possible_fhandler=setup_logging(args)
     try:
         conf_monitor = io_lib.read_json(MONITOR_CONF)
         UP_PINGER = io_lib.LimitedPinger(conf_monitor["url_ping"],4*60)
