@@ -342,8 +342,8 @@ def main(argv):
             loginfo("Started pinger for GTFS data")
         else:
             GTFS_UP_PINGER = None
-    except:
-        print("Cannot load monitoring configuration")
+    except Exception as e:
+        print("Cannot load monitoring configuration, error:",e)
         UP_PINGER=io_lib.LimitedPinger(None,10000)
         GTFS_UP_PINGER = None
 
