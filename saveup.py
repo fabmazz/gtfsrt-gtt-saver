@@ -302,7 +302,7 @@ def setup_logging(args):
     
     LOGGER.addHandler(handler)
     if args.logfile != "":
-        h2 = logging.handlers.RotatingFileHandler(args.logfile,maxBytes=10*1024*1024,backupCount=100)
+        h2 = logging.handlers.RotatingFileHandler(args.logfile,maxBytes=3*1024*1024,backupCount=100,)
         h2.setLevel(logging.DEBUG)
         h2.setFormatter(fmtr)
         LOGGER.addHandler(h2)
@@ -500,6 +500,8 @@ def main(argv):
                 fin_updates = set()
                 UPDATES_OUT = []
                 LOG_NO_DATA = []
+                loginfo(f"Emptied the updates, changed saving file to {FILE_SAVE}")
+            
             if time.time() - tsess > HOURS_REMAKE_SESS*3600:
                 loginfo("Remaking session")
                 m_session = requests.Session()
