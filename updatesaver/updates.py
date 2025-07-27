@@ -1,22 +1,23 @@
 from collections import namedtuple
-from .logger import MyLogger
 from threading import Lock
 from pathlib import Path
 
-from datetime import datetime
+import datetime
 import time
 
 import urllib.error
 import http.client
+import requests
 
 from . import io_lib
 from . import matolib
 from . import gtt_updates
+from . import iomsg
 from warnings import warn
 
 from concurrent.futures import ThreadPoolExecutor, wait
 
-get_time_now = lambda: datetime.now()
+get_time_now = lambda: datetime.datetime.now()
 
 def logdebug(logger,message):
     if logger is not None:
@@ -24,11 +25,18 @@ def logdebug(logger,message):
     else:
         print(message)
 
+def get_cut_date(HOUR_CUT,next_day=False):
+    now = datetime.datetime.now()
+    if next_day:
+        now += datetime.timedelta(days=1.)
+    defin = datetime.datetime(now.year, now.month, now.day , *HOUR_CUT)
+    return defin
+
 class Update:
     """
     Basic class to hold the updates data
     """
-    def __init__(self, up_data, logger):
+    def __init__(self, up_data):
         news = up_data["vehicle"]
         tripdat = news["trip"]
         self.timest = news["timestamp"]
@@ -41,7 +49,7 @@ class Update:
             "timestamp": self.timest,
             "veh": self.veh_num
         }
-        self.logger = logger
+        #self.logger = logger
         for k in tripdat:
             self.data[k] = tripdat[k]
         for k in news["position"]:
@@ -61,7 +69,7 @@ class Update:
         try:
             return self.data["start_date"]
         except:
-            self.logger.debug("Update has no start_date")
+            #self.logger.debug("Update has no start_date")
             return "00000000"
 
 Result = namedtuple("Result", ["data","error"])
@@ -69,6 +77,7 @@ Result = namedtuple("Result", ["data","error"])
 def get_parse_updates(logger=None,session=None, ntries=40):
     gotit = False
     count=0
+    data = {}
     while (not gotit and count<ntries):
         try:
             data = gtt_updates.get_updates(session=session)
@@ -89,13 +98,24 @@ def get_parse_updates(logger=None,session=None, ntries=40):
 
     keys = data.keys()
     if len(keys)>2 or "header" not in keys or "entity" not in keys:
-        logdebug(keys)
+        logdebug(logger,keys)
     
     if "entity" not in keys:
-        logdebug("NO PAYLOAD")
+        logdebug(logger,"NO PAYLOAD")
         return Result(tuple(), "EMPTY")
 
     return Result((Update(d) for d in data["entity"]), None)
+
+def process_updates(ups_set):
+    gen = sorted(ups_set, key=lambda x: x.timest)
+    return  [x.data for x in gen]
+
+def save_updates_file(increm_list, outname, logger):
+    #print("Saving...", end="")
+    t = time.time()
+    iomsg.save_msgpack_zstd(outname, increm_list, level=5)
+    tsave = time.time()-t
+    logger.info(f"Saving updates took {tsave:4.3f} s")
 
 def last_pattern_timestamp(patts):
     t=-3
@@ -104,11 +124,37 @@ def last_pattern_timestamp(patts):
             t = p["timestamp"]
     return t
 
+class Configuration:
+    """Configuration constants and settings"""
+
+    def __init__(self,
+                 monitor_conf: str,
+                 base_name_out: str,
+                 out_folder: str,
+                 time_sleep: int,
+                 hour_cut: tuple[int, int],
+                 max_updates: int,
+                 hours_remake_sess: float,
+                 no_data: bool = False):
+        
+        self.MONITOR_CONF = monitor_conf
+        self.BASE_NAME_OUT = base_name_out
+        self.OUT_FOLDER = out_folder
+        self.TIME_SLEEP = time_sleep
+        self.HOUR_CUT = hour_cut
+        self.MAX_UPDATES = max_updates
+        self.HOURS_REMAKE_SESS = hours_remake_sess
+        self.no_data = no_data
+
 class DataSaver:
-    def __init__(self, outfolder, logger):
+    def __init__(self, logger, configdata:Configuration, up_pinger, gtfs_pinger):
 
         self.executor = ThreadPoolExecutor(3)
         self.logger = logger
+        self.config = configdata
+        self.up_pinger = up_pinger
+        self.last_up_t = -1
+        self.gtfs_pinger = gtfs_pinger
 
         self.patterns_lock = Lock()
         self.trips_lock = Lock()
@@ -119,7 +165,10 @@ class DataSaver:
         self.reset()
 
         ##file names
-        self.outfold = Path(outfolder)
+        self.outfold = Path(configdata.OUT_FOLDER)
+        if not self.outfold.exists():
+            self.outfold.mkdir(parents=True)
+    
         timenow =  get_time_now()
         self.patterns_fname = io_lib.get_pattern_fname_path(self.outfold, timenow)
         self.trips_fname = io_lib.get_trips_fname_path(self.outfold, timenow)
@@ -134,18 +183,52 @@ class DataSaver:
         if(self.trips_fname.exists()):
             self.trips_down = io_lib.read_json_zstd(self.trips_fname)
             self.downloaded_tripIds = set(t["gtfsId"] for t in self.trips_down)
+            self.n_trips_saved = len(self.trips_down)
             self.logger.info(f"Loaded {len(self.downloaded_tripIds)} trips")
 
         else:
             self.logger.info("No trips file")
             self.trips_down = []
             self.downloaded_tripIds = set()
+            self.n_trips_saved = 0
 
+        starttime = int(time.time())
+        
+        self.ts_cut = get_cut_date(configdata.HOUR_CUT).timestamp()
+        if self.ts_cut < starttime:
+            date_next = get_cut_date(configdata.HOUR_CUT,next_day=True)
+            self.logger.info(f"Updating saving date to {date_next}")
+            self.ts_cut = date_next.timestamp()
+
+        self.reset_session()
+        self.reset_updates()
+        self.cycle_count = 0
 
     def reset(self):
         pass
 
+    def reset_session(self):
+        self.m_session = requests.Session()
+        self.t_sess = int(time.time())
         
+    """
+    Reset updates and no data tracking, clearing up the data and changing the files name
+    """
+    def reset_updates(self):
+        self.fin_updates = set()
+        self.updates_out = []
+        self.log_no_data = []
+        conf = self.config
+        self.file_save = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT)
+        self.file_log_no_data = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT, "log_no_data")
+        self.logger.info(f"Emptied the updates, changed saving file to {self.file_save}")
+
+
+    def save_updates(self):
+        save_updates_file(self.updates_out, self.file_save, self.logger)
+
+    def save_noupd_log(self):
+        io_lib.save_json_zstd(self.file_log_no_data, self.log_no_data, level=5)
 
     def download_patternInfo(self,patterncode):
         patterns_down = self.patterns_down
@@ -190,18 +273,18 @@ class DataSaver:
             return
         try:
             trip_d = matolib.get_trip_info(gtfsid)
-            md = datetime.now()
+            md = get_time_now()
             tripelm = dict(gtfsId=trip_d["gtfsId"], serviceId=trip_d["serviceId"], headsign=trip_d["tripHeadsign"],
                                 routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"],
                                 patternDate=io_lib.format_date_pattern(md))
             #print(f"Download trip {gtfsid} info, route {lineid}")
-            with self.trips_lock():
+            with self.trips_lock:
                 tripsDown.append(tripelm)
                 downloadedTrips.add(gtfsid)
 
             patCode = tripelm["patternCode"]
             ts = int(time.time())
-            with self.patterns_lock():
+            with self.patterns_lock:
                 if(patCode not in patternsDown) or (
                     last_pattern_timestamp(patternsDown[patCode])-ts > (2)*3600): ## 8 hours have already passed
                     self.patterns_future.append(
@@ -211,4 +294,151 @@ class DataSaver:
         except Exception as e:
             ### nothing work
             #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
-            logdebug(f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}")
+            logdebug(self.logger,f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}")
+
+    def trips_save_check(self, update_file=True):
+        #global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED, DOWNLOADED_TRIPS
+        res = wait(self.trips_future)
+        with self.trips_lock:
+            fut= list(filter(lambda x: not x.done(),self.trips_future))
+            self.logger.info("We have {} trips to download yet".format(len(fut)))
+            self.trips_future = fut
+            if len(self.trips_down) > self.n_trips_saved:
+                ## save patterns
+                t = time.time()
+                io_lib.save_json_zstd(self.trips_fname, self.trips_down, level=6)
+                self.logger.info(f"Saved the trips in {time.time()-t:.3f} s")
+                self.n_trips_saved = len(self.trips_down)
+
+            ## update patterns name
+            newfile = io_lib.make_filename_now(self.config.OUT_FOLDER, "trips")
+            #loginfo(f"Changing trips file: {TRIPS_FNAME}")
+            reset_trips = update_file and (newfile != self.trips_fname)
+            if reset_trips:
+                self.trips_down = []
+                self.downloaded_tripIds = set()
+                self.n_trips_saved = 0
+                self.trips_fname = newfile
+                self.logger.info(f"Changing trips file: {newfile}")
+
+
+    def patterns_save_check(self, update_file=True):
+        #global PATTERNS_FUT, PATTERNS_DOWN, OUT_FOLDER
+        patterns_file = self.patterns_fname
+        res = wait(self.patterns_future)
+        with self.patterns_lock:
+            self.patterns_future = list(filter(lambda x: not x.done(),self.patterns_future))
+            t = time.time()
+            io_lib.save_json_zstd(patterns_file,self.patterns_down, level=5)
+            ndown = len(self.patterns_future)
+            self.logger.info(f"Saved the patterns in {time.time()-t:.3f} s, {ndown} patterns to be downloaded")
+
+            newfile = io_lib.make_filename_now(self.config.OUT_FOLDER,"patterns")
+            reset_patterns = update_file and (self.patterns_fname != newfile)
+            if reset_patterns:
+                ## update patterns name
+                self.patterns_fname = newfile
+                self.logger.info(f"Changing patterns file: {newfile}")
+                self.patterns_down = {}
+
+    """
+    Download new updates, if empty, retry many times
+    """
+    def get_new_updates_with_data(self,):
+        gotnewdata = False
+        MAXC  = 15
+        cempty = 0
+        LOG_NO_DATA = self.log_no_data
+
+        newresult = None
+        
+        while gotnewdata is False:
+            self.up_pinger.ping_if_needed()
+            try:
+                newresult = get_parse_updates(self.m_session)
+                if newresult.error == None:
+                    gotnewdata = True
+                    io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
+                    self.last_up_t = int(time.time())
+                    if self.gtfs_pinger != None:
+                        self.gtfs_pinger.ping_if_needed()
+                elif newresult.error == "TRIALOUT":
+                    self.logger.info("Remake session and retry")
+                    self.reset_session()
+                else:
+                    cempty+=1
+
+                    if newresult.error!= "EMPTY": 
+                        self.logger.debug("ERROR: "+newresult.error)
+                    else: 
+                        time.sleep(2)
+                    diff_lup=int(time.time()-self.last_up_t)
+                    io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
+                    if diff_lup > 30:
+                        self.logger.debug("last update: "+str(datetime.timedelta(seconds=diff_lup))+" ago")
+                    if cempty >= MAXC:
+                        ## exit loop
+                        gotnewdata = True
+
+            except (requests.exceptions.ConnectionError, requests.exceptions.RequestException):
+                self.logger.info("Error, Remake session")
+                self.reset_session()
+        assert newresult is not None
+        return newresult
+
+    def loop_updates(self):
+        ##TODO: Final part
+        """firstres=get_parse_updates(self.logger,self.m_session)
+
+        fin_updates = set(firstres.data)
+        self.logger.info(f"Num updates: {len(fin_updates):6d} trips:{len(TRIPS_DOWN):4d}, pat:{len(PATTERNS_DOWN):4d}")
+
+        time.sleep(TIME_SLEEP)
+        """
+        newres = self.get_new_updates_with_data()
+        
+
+        ## find ones that have to be added
+        ups_add = set(newres.data).difference(self.fin_updates)
+        self.fin_updates = self.fin_updates.union(ups_add)
+        ## add missing to list
+        self.updates_out.extend(process_updates(ups_add))
+        ### add updates tripId
+        if not self.config.no_data:
+            for up in ups_add:
+                self.trips_future.append(
+                    self.executor.submit(self.download_tripinfo, up.trip_id, up.route)
+                )
+
+        mtimestamp = int(time.time())
+        #mdate = datetime.datetime.today()
+        self.cycle_count += 1
+        rotate_file_save = mtimestamp > self.ts_cut or len(self.fin_updates) > self.config.MAX_UPDATES
+        if self.cycle_count % 10 == 0 or rotate_file_save:
+            ## save the updates
+            self.save_updates()
+            self.save_noupd_log()
+        if self.cycle_count % 15 == 0:
+            
+            datet = datetime.datetime.now()
+            ##PATTERNS
+            self.executor.submit(self.patterns_save_check)
+            
+            ##TRIPS
+            self.executor.submit(self.trips_save_check)
+
+
+        if rotate_file_save:
+            ### UPDATE HOUR TO SAVE
+            if mtimestamp > self.ts_cut:
+                assert get_cut_date(self.config.HOUR_CUT).timestamp() < mtimestamp
+                date_next = get_cut_date(self.config.HOUR_CUT,next_day=True)
+                self.logger.info(f"Updating saving date to {date_next}")
+                self.ts_cut = date_next.timestamp()
+            
+            self.reset_updates()
+        
+        if time.time() - self.t_sess > self.config.HOURS_REMAKE_SESS*3600:
+            self.logger.info("Remaking session")
+            m_session = requests.Session()
+            self.t_sess = time.time()

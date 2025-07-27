@@ -1,0 +1,48 @@
+import logging
+import logging.handlers
+
+from . import io_lib
+
+
+def setup_logging(journal=False, logfile=""):
+    
+    newLogger = logging.getLogger("gtt_gtfs_updates")
+    newLogger.setLevel(logging.DEBUG)
+
+    fmtr = logging.Formatter(fmt='%(asctime)s -- %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
+    if journal:
+        from systemd.journal import JournalHandler
+        jhandler = JournalHandler(SYSLOG_IDENTIFIER="gttGtfsUpdatesSaver")
+        jhandler.setLevel(logging.INFO)
+        newLogger.addHandler(jhandler)
+   
+    handler = logging.StreamHandler()
+    handler.setLevel(logging.DEBUG)
+    handler.setFormatter(fmtr)
+    
+    newLogger.addHandler(handler)
+    if logfile != "":
+        h2 = logging.handlers.RotatingFileHandler(logfile,maxBytes=3*1024*1024,backupCount=100,)
+        h2.setLevel(logging.DEBUG)
+        h2.setFormatter(fmtr)
+        newLogger.addHandler(h2)
+
+    return newLogger
+
+
+class RemoteMonitor:
+    def __init__(self, monitor_conf_file, logger) -> None:
+        try:
+            conf_monitor = io_lib.read_json(monitor_conf_file)
+            self.up_pinger = io_lib.LimitedPinger(conf_monitor["url_ping"],4*60)
+            self.up_pinger.ping_if_needed()
+            logger.info("Started pinger for service")
+            if "url_gtt_gtfs_ping" in conf_monitor:
+                self.gtfs_up_pinger = io_lib.LimitedPinger(conf_monitor["url_gtt_gtfs_ping"], 2*60)
+                logger.info("Started pinger for GTFS data")
+            else:
+                self.gtfs_up_pinger = None
+        except Exception as e:
+            print("Cannot load monitoring configuration, error:",e)
+            self.up_pinger=io_lib.LimitedPinger(None,10000)
+            self.gtfs_up_pinger = None

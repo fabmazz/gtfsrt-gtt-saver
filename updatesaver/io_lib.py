@@ -10,7 +10,8 @@ import io
 import zstandard
 import requests
 import time
-import logging
+import datetime
+from pathlib import Path
 
 def read_json(f, mode="r"):
     with open(f,mode) as io:
@@ -50,6 +51,8 @@ def update_set_outage_date(log_nodata, last_tup, current_time):
         append = True
     elif log_nodata[-1]["time_from"] == last_tup:
         log_nodata[-1]["time_to"] = current_time
+        ## DO NOT APPEND
+        append = False
     else:
         append = True
     
@@ -87,29 +90,24 @@ get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
 get_trips_fname = lambda dt: f"trips_{format_date_twodays(dt)}.json.zstd"
 get_trips_fname_path = lambda outfold,dt: outfold/ get_trips_fname(dt)
 
-
-def setup_logging(args):
-    global LOGGER
-    LOGGER = logging.getLogger("gtt_gtfs_updates")
-    LOGGER.setLevel(logging.DEBUG)
-
-    fmtr = logging.Formatter(fmt='%(asctime)s -- %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
-    if args.journal:
-        from systemd.journal import JournalHandler
-        handler = JournalHandler(SYSLOG_IDENTIFIER="gttGtfsUpdatesSaver")
-        handler.setLevel(logging.INFO)
+def make_filename_time(outfold, kind, datet):
+    if kind =="trips":
+        outname = Path(outfold)/get_trips_fname(datet)
+    elif kind =="patterns":
+        outname = Path(outfold) / get_patterns_fname(datet)
     else:
-        handler = logging.StreamHandler()
-        handler.setLevel(logging.DEBUG)
-        handler.setFormatter(fmtr)
-    
-    LOGGER.addHandler(handler)
-    if args.logfile != "":
-        h2 = logging.handlers.RotatingFileHandler(args.logfile,maxBytes=3*1024*1024,backupCount=100,)
-        h2.setLevel(logging.DEBUG)
-        h2.setFormatter(fmtr)
-        LOGGER.addHandler(h2)
+        raise ValueError(f"kind {kind} not recognised")
+    return outname
 
-        return h2
+def make_filename_now(outfold, kind):
+    return make_filename_time(outfold, kind, datetime.datetime.now())
+
+def make_filename(outfold, basename_out, kind="updates"):
+    this_date = datetime.datetime.today()
+    if kind =="updates":
+        outname = outfold / Path(basename_out.format(format_date(this_date)))
+    elif kind == "log_no_data":
+        outname = outfold / Path(f"log_nodata_{format_date(this_date)}.json.zstd")
     else:
-        return None
+        raise ValueError(f"kind {kind} not recognised")
+    return outname
