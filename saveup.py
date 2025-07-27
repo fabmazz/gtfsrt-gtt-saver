@@ -15,9 +15,9 @@ import http.client
 from pathlib import Path
 from warnings import warn
 import requests
-import gtt_updates
-import io_lib, iomsg
-import matolib
+from updatesaver import  gtt_updates
+import updatesaver.io_lib as io_lib, updatesaver.iomsg as iomsg
+import updatesaver.matolib as matolib
 import logging
 import logging.handlers
 

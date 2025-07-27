@@ -10,7 +10,7 @@ import time
 import requests
 import protobuf_json
 
-import gtfs_realtime_pb2 as gtfs_proto
+from . import gtfs_realtime_pb2 as gtfs_proto
 
 
 URL =  "http://percorsieorari.gtt.to.it/das_gtfsrt/vehicle_position.aspx"

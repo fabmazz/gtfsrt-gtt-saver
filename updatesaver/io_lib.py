@@ -10,6 +10,7 @@ import io
 import zstandard
 import requests
 import time
+import logging
 
 def read_json(f, mode="r"):
     with open(f,mode) as io:
@@ -73,3 +74,42 @@ class LimitedPinger:
             #print("Ping URL")
             requests.get(self.URL)
             self.lastping = mtime
+
+format_date = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}"
+format_date_day =  lambda date : f"{date.year}{date.month:02d}{date.day:02d}"
+format_date_halfmonth =  lambda date : f"{date.year}{date.month:02d}00" if date.day < 15 else f"{date.year}{date.month:02d}15"
+format_date_sec = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}{date.second:02d}"
+
+format_date_pattern = format_date_halfmonth
+get_patterns_fname = lambda dt: f"patterns_{format_date_pattern(dt)}.json.zstd"
+get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
+
+get_trips_fname = lambda dt: f"trips_{format_date_twodays(dt)}.json.zstd"
+get_trips_fname_path = lambda outfold,dt: outfold/ get_trips_fname(dt)
+
+
+def setup_logging(args):
+    global LOGGER
+    LOGGER = logging.getLogger("gtt_gtfs_updates")
+    LOGGER.setLevel(logging.DEBUG)
+
+    fmtr = logging.Formatter(fmt='%(asctime)s -- %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
+    if args.journal:
+        from systemd.journal import JournalHandler
+        handler = JournalHandler(SYSLOG_IDENTIFIER="gttGtfsUpdatesSaver")
+        handler.setLevel(logging.INFO)
+    else:
+        handler = logging.StreamHandler()
+        handler.setLevel(logging.DEBUG)
+        handler.setFormatter(fmtr)
+    
+    LOGGER.addHandler(handler)
+    if args.logfile != "":
+        h2 = logging.handlers.RotatingFileHandler(args.logfile,maxBytes=3*1024*1024,backupCount=100,)
+        h2.setLevel(logging.DEBUG)
+        h2.setFormatter(fmtr)
+        LOGGER.addHandler(h2)
+
+        return h2
+    else:
+        return None
