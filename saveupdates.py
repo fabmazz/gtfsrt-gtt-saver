@@ -1,0 +1,84 @@
+import argparse
+import signal
+import sys
+
+from updatesaver import  gtt_updates
+import updatesaver.io_lib as io_lib, updatesaver.iomsg as iomsg
+import updatesaver.matolib as matolib
+import updatesaver.logging as mlog
+from updatesaver import updates
+
+import time
+
+CONFIG = updates.Configuration(
+        monitor_conf = "monitoring.json",
+        base_name_out= "updates_{}.msgpack.zstd",
+        out_folder= "data",
+        time_sleep  = 3,
+        hour_cut = (3, 45),
+        max_updates = 130_000,
+        hours_remake_sess = 0.6
+)
+
+
+### EXIT WITH SYSTEMD
+def handle_exit(sig, frame):
+    raise SystemExit()
+
+signal.signal(signal.SIGTERM, handle_exit)
+
+
+def create_mparser():
+
+    parser = argparse.ArgumentParser("Updater saver")
+
+    parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--no-data", action="store_true",dest="no_data")
+    parser.add_argument("-j","--journal", dest="journal",action="store_true", help="Save log with systemd journal")
+    parser.add_argument("-lf","--logfile", dest="logfile", default="", help="File to save log to")
+
+    return parser
+
+
+def main(argv):
+
+    parser=create_mparser()
+
+    args = parser.parse_args(argv[1:])
+
+    mlogger = mlog.setup_logging(args.journal, args.logfile)
+    mlogger.info("Starting up...")
+
+    reMonitor = mlog.RemoteMonitor(CONFIG.MONITOR_CONF, mlogger)
+
+    CONFIG.no_data = args.no_data
+    if CONFIG.no_data:
+        mlogger.info("Will not download additional data on trips")
+
+    SAVER = updates.DataSaver(mlogger, CONFIG, reMonitor.up_pinger, reMonitor.gtfs_up_pinger)
+
+    try:
+        
+        while True:
+
+            SAVER.loop_updates_step()
+        
+            SAVER.print_amount_updates()
+
+            time.sleep(CONFIG.TIME_SLEEP)
+
+    except (KeyboardInterrupt, SystemExit):
+        mlogger.info("Have to shutdown, saving files, please wait")
+        #save_updates_file(UPDATES_OUT, FILE_SAVE)
+        SAVER.save_updates()
+        SAVER.save_noupd_log()
+        #io_lib.save_json_zstd(LOG_NO_DATA_FILE, LOG_NO_DATA, level=5)
+        #save_trips_need(TRIPS_FNAME)
+        SAVER.trips_save_check(update_file=False)
+        SAVER.patterns_save_check(update_file=False)
+        mlogger.info("All done")
+    #print([hash(l) for l in v])
+
+
+if __name__ == '__main__':
+    main(sys.argv)

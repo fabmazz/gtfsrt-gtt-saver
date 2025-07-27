@@ -208,6 +208,7 @@ class DataSaver:
         pass
 
     def reset_session(self):
+        self.logger.info("Remaking session")
         self.m_session = requests.Session()
         self.t_sess = int(time.time())
         
@@ -244,8 +245,11 @@ class DataSaver:
                     found = False
                     #h1 = hash(pattern["stops"])
                     for p in patterns_down[code]:
-                        if p["patternGeometry"]["points"] == pattern["patternGeometry"]["points"]:
+                        check1 = (p["patternGeometry"]["points"] == pattern["patternGeometry"]["points"])
+                        check2 = len(p["stops"]) == len(pattern["stops"])
+                        if check1 and check2:
                             found = True
+                            #copy timestamp
                             p["timestamp"] = pattern["timestamp"]
                             break
                     if not found:
@@ -268,21 +272,27 @@ class DataSaver:
         if gtfsid=="gtt:NoneU":
             # in some cases the trip is a text 'None'
             return
-        if gtfsid in downloadedTrips:
-            ## already downloaded
-            return
-        try:
-            trip_d = matolib.get_trip_info(gtfsid)
-            md = get_time_now()
-            tripelm = dict(gtfsId=trip_d["gtfsId"], serviceId=trip_d["serviceId"], headsign=trip_d["tripHeadsign"],
-                                routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"],
-                                patternDate=io_lib.format_date_pattern(md))
-            #print(f"Download trip {gtfsid} info, route {lineid}")
-            with self.trips_lock:
+        tripelm = {}
+        with self.trips_lock:
+            if gtfsid in downloadedTrips:
+                ## already downloaded
+                return
+            try:
+                trip_d = matolib.get_trip_info(gtfsid)
+                md = get_time_now()
+                tripelm = dict(gtfsId=trip_d["gtfsId"], serviceId=trip_d["serviceId"], headsign=trip_d["tripHeadsign"],
+                                    routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"],
+                                    patternDate=io_lib.format_date_pattern(md))
+
                 tripsDown.append(tripelm)
                 downloadedTrips.add(gtfsid)
-
-            patCode = tripelm["patternCode"]
+            except Exception as e:
+                ### nothing work
+                #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
+                logdebug(self.logger,f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}")
+        keyPat = "patternCode"
+        if keyPat in tripelm:
+            patCode = tripelm[keyPat]
             ts = int(time.time())
             with self.patterns_lock:
                 if(patCode not in patternsDown) or (
@@ -291,11 +301,7 @@ class DataSaver:
                         self.executor.submit(self.download_patternInfo, patCode)
                     )
 
-        except Exception as e:
-            ### nothing work
-            #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
-            logdebug(self.logger,f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}")
-
+        
     def trips_save_check(self, update_file=True):
         #global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED, DOWNLOADED_TRIPS
         res = wait(self.trips_future)
@@ -355,7 +361,7 @@ class DataSaver:
         while gotnewdata is False:
             self.up_pinger.ping_if_needed()
             try:
-                newresult = get_parse_updates(self.m_session)
+                newresult = get_parse_updates(self.logger)
                 if newresult.error == None:
                     gotnewdata = True
                     io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
@@ -375,7 +381,11 @@ class DataSaver:
                     diff_lup=int(time.time()-self.last_up_t)
                     io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
                     if diff_lup > 30:
-                        self.logger.debug("last update: "+str(datetime.timedelta(seconds=diff_lup))+" ago")
+                        if self.last_up_t >0:
+                            msg = "last update: {} ago".format(str(datetime.timedelta(seconds=diff_lup)))
+                        else:
+                            msg = "No update received yet"
+                        self.logger.debug(msg)
                     if cempty >= MAXC:
                         ## exit loop
                         gotnewdata = True
@@ -386,15 +396,11 @@ class DataSaver:
         assert newresult is not None
         return newresult
 
-    def loop_updates(self):
-        ##TODO: Final part
-        """firstres=get_parse_updates(self.logger,self.m_session)
 
-        fin_updates = set(firstres.data)
-        self.logger.info(f"Num updates: {len(fin_updates):6d} trips:{len(TRIPS_DOWN):4d}, pat:{len(PATTERNS_DOWN):4d}")
-
-        time.sleep(TIME_SLEEP)
+    def loop_updates_step(self):
         """
+        Downloads the new updates, and requests data if needed
+        """    
         newres = self.get_new_updates_with_data()
         
 
@@ -439,6 +445,7 @@ class DataSaver:
             self.reset_updates()
         
         if time.time() - self.t_sess > self.config.HOURS_REMAKE_SESS*3600:
-            self.logger.info("Remaking session")
-            m_session = requests.Session()
-            self.t_sess = time.time()
+            self.reset_session()
+
+    def print_amount_updates(self):
+        self.logger.info(f"Num updates: {len(self.fin_updates):6d} trips:{len(self.trips_down):4d}, pat:{len(self.patterns_down):4d}")
