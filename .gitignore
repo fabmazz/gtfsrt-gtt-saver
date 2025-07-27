@@ -3,3 +3,5 @@ __pycache__
 *.json.gz
 .venv
 .ipynb_checkpoints
+log.txt*
+data_*
