@@ -104,11 +104,11 @@ def get_parse_updates(logger=None,session=None, ntries=40):
         return Result(tuple(),"TRIALOUT")
 
     keys = data.keys()
-    if len(keys)>2 or "header" not in keys or "entity" not in keys:
-        logdebug(logger,keys)
+    #if len(keys)>2 or "header" not in keys or "entity" not in keys:
+    #    logdebug(logger,keys)
     
     if "entity" not in keys:
-        logdebug(logger,"NO PAYLOAD")
+        logdebug(logger,"NO PAYLOAD, keys: {}".format(list(keys)))
         return Result(tuple(), "EMPTY")
 
     return Result((Update(d) for d in data["entity"]), None)
@@ -384,7 +384,7 @@ class DataSaver:
                     if newresult.error!= "EMPTY": 
                         self.logger.debug("ERROR: "+newresult.error)
                     else: 
-                        time.sleep(2)
+                        time.sleep(3)
                     diff_lup=int(time.time()-self.last_up_t)
                     io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
                     if diff_lup > 30:

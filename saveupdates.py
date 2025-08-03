@@ -17,7 +17,8 @@ CONFIG = updates.Configuration(
         time_sleep  = 3,
         hour_cut = (3, 45),
         max_updates = 130_000,
-        hours_remake_sess = 0.6
+        hours_remake_sess = 0.6,
+        no_updates_sleep=4
 )
 
 
@@ -74,6 +75,7 @@ def main(argv):
         SAVER.save_noupd_log()
         #io_lib.save_json_zstd(LOG_NO_DATA_FILE, LOG_NO_DATA, level=5)
         #save_trips_need(TRIPS_FNAME)
+        mlogger.info("Saving trips and patterns if needed")
         SAVER.trips_save_check(update_file=False)
         SAVER.patterns_save_check(update_file=False)
         mlogger.info("All done")
