@@ -142,7 +142,8 @@ class Configuration:
                  hour_cut: tuple[int, int],
                  max_updates: int,
                  hours_remake_sess: float,
-                 no_data: bool = False):
+                 no_data: bool = False,
+                 no_updates_sleep:int = 3):
         
         self.MONITOR_CONF = monitor_conf
         self.BASE_NAME_OUT = base_name_out
@@ -152,6 +153,7 @@ class Configuration:
         self.MAX_UPDATES = max_updates
         self.HOURS_REMAKE_SESS = hours_remake_sess
         self.no_data = no_data
+        self.no_updates_sleep = no_updates_sleep
 
 class DataSaver:
     def __init__(self, logger, configdata:Configuration, up_pinger, gtfs_pinger):
@@ -182,6 +184,7 @@ class DataSaver:
 
         if(self.patterns_fname.exists()):
             self.patterns_down = io_lib.read_json_zstd(self.patterns_fname)
+            self.logger.info("Loaded {} patterns".format(len(self.patterns_down)))
         else:
             self.logger.info("No patterns file")
             self.patterns_down = {}
@@ -219,10 +222,11 @@ class DataSaver:
         self.m_session = requests.Session()
         self.t_sess = int(time.time())
         
-    """
-    Reset updates and no data tracking, clearing up the data and changing the files name
-    """
+
     def reset_updates(self):
+        """
+        Reset updates and no data tracking, clearing up the data and changing the files name
+        """
         self.fin_updates = set()
         self.updates_out = []
         self.log_no_data = []
@@ -311,7 +315,8 @@ class DataSaver:
         
     def trips_save_check(self, update_file=True):
         #global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED, DOWNLOADED_TRIPS
-        res = wait(self.trips_future)
+        if(len(self.trips_future)>0):
+            res = wait(self.trips_future)
         with self.trips_lock:
             fut= list(filter(lambda x: not x.done(),self.trips_future))
             self.logger.info("We have {} trips to download yet".format(len(fut)))
@@ -338,7 +343,8 @@ class DataSaver:
     def patterns_save_check(self, update_file=True):
         #global PATTERNS_FUT, PATTERNS_DOWN, OUT_FOLDER
         patterns_file = self.patterns_fname
-        res = wait(self.patterns_future)
+        if(len(self.patterns_future)>0):
+            res = wait(self.patterns_future)
         with self.patterns_lock:
             self.patterns_future = list(filter(lambda x: not x.done(),self.patterns_future))
             t = time.time()
@@ -354,10 +360,11 @@ class DataSaver:
                 self.logger.info(f"Changing patterns file: {newfile}")
                 self.patterns_down = {}
 
-    """
-    Download new updates, if empty, retry many times
-    """
-    def get_new_updates_with_data(self,):
+
+    def get_new_updates_with_data(self):
+        """
+        Download new updates, if empty, retry many times
+        """
         gotnewdata = False
         MAXC  = 15
         cempty = 0
@@ -384,7 +391,7 @@ class DataSaver:
                     if newresult.error!= "EMPTY": 
                         self.logger.debug("ERROR: "+newresult.error)
                     else: 
-                        time.sleep(3)
+                        time.sleep(self.config.no_updates_sleep)
                     diff_lup=int(time.time()-self.last_up_t)
                     io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
                     if diff_lup > 30:
