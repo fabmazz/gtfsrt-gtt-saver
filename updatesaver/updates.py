@@ -360,7 +360,6 @@ class DataSaver:
                 self.logger.info(f"Changing patterns file: {newfile}")
                 self.patterns_down = {}
 
-
     def get_new_updates_with_data(self):
         """
         Download new updates, if empty, retry many times
@@ -455,6 +454,8 @@ class DataSaver:
                 date_next = get_cut_date(self.config.HOUR_CUT,next_day=True)
                 self.logger.info(f"Updating saving date to {date_next}")
                 self.ts_cut = date_next.timestamp()
+                self.trips_save_check()
+                self.patterns_save_check()
             
             self.reset_updates()
         
