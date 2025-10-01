@@ -288,6 +288,7 @@ class DataSaver:
             if gtfsid in downloadedTrips:
                 ## already downloaded
                 return
+        
         try:
             trip_d = matolib.get_trip_info(gtfsid)
             md = get_time_now()
@@ -347,7 +348,7 @@ class DataSaver:
         #global PATTERNS_FUT, PATTERNS_DOWN, OUT_FOLDER
         patterns_file = self.patterns_fname
         with self.patterns_lock:
-            futures_wait = list(self.trips_future)
+            futures_wait = list(self.patterns_future)
         wait(futures_wait, timeout=60)
         with self.patterns_lock:
             fut = list(filter(lambda x: not x.done(),self.patterns_future))
@@ -430,10 +431,11 @@ class DataSaver:
         self.updates_out.extend(process_updates(ups_add))
         ### add updates tripId
         if not self.config.no_data:
-            for up in ups_add:
-                self.trips_future.append(
-                    self.executor.submit(self.download_tripinfo, up.trip_id, up.route)
-                )
+            with self.trips_lock:
+                for up in ups_add:
+                    self.trips_future.append(
+                        self.executor.submit(self.download_tripinfo, up.trip_id, up.route)
+                    )
 
         mtimestamp = int(time.time())
         #mdate = datetime.datetime.today()
@@ -447,10 +449,10 @@ class DataSaver:
             
             datet = datetime.datetime.now()
             ##PATTERNS
-            self.executor.submit(self.patterns_save_check)
+            self.executor.submit(self.patterns_save_check, True)
             
             ##TRIPS
-            self.executor.submit(self.trips_save_check)
+            self.executor.submit(self.trips_save_check, True)
 
 
         if rotate_file_save:
@@ -460,8 +462,8 @@ class DataSaver:
                 date_next = get_cut_date(self.config.HOUR_CUT,next_day=True)
                 self.logger.info(f"Updating saving date to {date_next}")
                 self.ts_cut = date_next.timestamp()
-                self.trips_save_check()
-                self.patterns_save_check()
+                self.trips_save_check(True)
+                self.patterns_save_check(True)
             
             self.reset_updates()
         
