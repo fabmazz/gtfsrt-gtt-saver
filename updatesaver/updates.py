@@ -288,19 +288,21 @@ class DataSaver:
             if gtfsid in downloadedTrips:
                 ## already downloaded
                 return
-            try:
-                trip_d = matolib.get_trip_info(gtfsid)
-                md = get_time_now()
-                tripelm = dict(gtfsId=trip_d["gtfsId"], serviceId=trip_d["serviceId"], headsign=trip_d["tripHeadsign"],
-                                    routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"],
-                                    patternDate=io_lib.format_date_pattern(md))
-
-                tripsDown.append(tripelm)
-                downloadedTrips.add(gtfsid)
-            except Exception as e:
-                ### nothing work
-                #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
-                logdebug(self.logger,f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}")
+        try:
+            trip_d = matolib.get_trip_info(gtfsid)
+            md = get_time_now()
+            tripelm = dict(gtfsId=trip_d["gtfsId"], serviceId=trip_d["serviceId"], headsign=trip_d["tripHeadsign"],
+                                routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"],
+                                patternDate=io_lib.format_date_pattern(md))
+            with self.trips_lock:
+                if gtfsid not in self.downloaded_tripIds:
+                    tripsDown.append(tripelm)
+                    downloadedTrips.add(gtfsid)
+        except Exception as e:
+            ### nothing work
+            #print(f"Download info for trip {gtfsid},  gtfsid: {gtfsid}"")
+            logdebug(self.logger,f"Failed to download data for trip {gtfsid}, route {lineid} error: {e}")
+        
         keyPat = "patternCode"
         if keyPat in tripelm:
             patCode = tripelm[keyPat]
@@ -315,8 +317,9 @@ class DataSaver:
         
     def trips_save_check(self, update_file=True):
         #global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED, DOWNLOADED_TRIPS
-        if(len(self.trips_future)>0):
-            res = wait(self.trips_future)
+        with self.trips_lock:
+            futures_to_wait = list(self.trips_future)  # copia
+        wait(futures_to_wait,timeout=60)
         with self.trips_lock:
             fut= list(filter(lambda x: not x.done(),self.trips_future))
             self.logger.info("We have {} trips to download yet".format(len(fut)))
@@ -343,10 +346,13 @@ class DataSaver:
     def patterns_save_check(self, update_file=True):
         #global PATTERNS_FUT, PATTERNS_DOWN, OUT_FOLDER
         patterns_file = self.patterns_fname
-        if(len(self.patterns_future)>0):
-            res = wait(self.patterns_future)
         with self.patterns_lock:
-            self.patterns_future = list(filter(lambda x: not x.done(),self.patterns_future))
+            futures_wait = list(self.trips_future)
+        wait(futures_wait, timeout=60)
+        with self.patterns_lock:
+            fut = list(filter(lambda x: not x.done(),self.patterns_future))
+            self.logger.info("We have {} patterns to download yet".format(len(fut)))
+            self.patterns_future = fut
             t = time.time()
             io_lib.save_json_zstd(patterns_file,self.patterns_down, level=5)
             ndown = len(self.patterns_future)
