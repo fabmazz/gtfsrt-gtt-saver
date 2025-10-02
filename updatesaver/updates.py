@@ -242,10 +242,11 @@ class DataSaver:
     def save_noupd_log(self):
         io_lib.save_json_zstd(self.downTracker.savefile, self.downTracker.periods,level=5)
     
-    def reset_noupd_log(self):
-        self.downTracker.empty_records()
+    def reset_noupd_log_if_needed(self):
         newsavef = io_lib.make_filename_now(self.outfold,"log_nodata")
-        self.downTracker.savefile = newsavef
+        if self.downTracker.savefile != newsavef:
+            self.downTracker.empty_records()
+            self.downTracker.savefile = newsavef
     
 
     def download_patternInfo(self,patterncode):
@@ -469,7 +470,7 @@ class DataSaver:
                 self.logger.info(f"Updating saving date to {date_next}")
                 self.ts_cut = date_next.timestamp()
                 self.save_noupd_log()
-                self.reset_noupd_log()
+                self.reset_noupd_log_if_needed()
                 self.trips_save_check(True)
                 self.patterns_save_check(True)
 

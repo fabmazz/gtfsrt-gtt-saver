@@ -82,6 +82,10 @@ format_date = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hou
 format_date_day =  lambda date : f"{date.year}{date.month:02d}{date.day:02d}"
 format_date_halfmonth =  lambda date : f"{date.year}{date.month:02d}00" if date.day < 15 else f"{date.year}{date.month:02d}15"
 format_date_sec = lambda date : f"{date.year}{date.month:02d}{date.day:02d}{date.hour:02d}{date.minute:02d}{date.second:02d}"
+def format_date_monthweek(date:datetime.datetime):
+    date_part = date.strftime('%Y%m')
+    iso_year, iso_week, _ = date.isocalendar()
+    return f"{date_part}_w{iso_week}"
 
 format_date_pattern = format_date_halfmonth
 get_patterns_fname = lambda dt: f"patterns_{format_date_pattern(dt)}.json.zstd"
@@ -96,7 +100,7 @@ def make_filename_time(outfold, kind, datet):
     elif kind =="patterns":
         outname = Path(outfold) / get_patterns_fname(datet)
     elif kind == "log_nodata":
-        outname = outfold / Path(f"log_nodata_{format_date_day(datet)}.json.zstd")
+        outname = outfold / Path(f"log_nodata_{format_date_monthweek(datet)}.json.zstd")
     else:
         raise ValueError(f"kind {kind} not recognised")
     return outname
