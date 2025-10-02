@@ -20,6 +20,7 @@ from . import io_lib
 from . import matolib
 from . import gtt_updates
 from . import iomsg
+from .logging import ActiveTracker
 from warnings import warn
 
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -210,6 +211,7 @@ class DataSaver:
             self.logger.info(f"Updating saving date to {date_next}")
             self.ts_cut = date_next.timestamp()
 
+        self.downTracker = ActiveTracker(io_lib.make_filename_now(self.outfold,"log_nodata"))
         self.reset_session()
         self.reset_updates()
         self.cycle_count = 0
@@ -229,10 +231,8 @@ class DataSaver:
         """
         self.fin_updates = set()
         self.updates_out = []
-        self.log_no_data = []
         conf = self.config
         self.file_save = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT)
-        self.file_log_no_data = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT, "log_no_data")
         self.logger.info(f"Emptied the updates, changed saving file to {self.file_save}")
 
 
@@ -240,7 +240,13 @@ class DataSaver:
         save_updates_file(self.updates_out, self.file_save, self.logger)
 
     def save_noupd_log(self):
-        io_lib.save_json_zstd(self.file_log_no_data, self.log_no_data, level=5)
+        io_lib.save_json_zstd(self.downTracker.savefile, self.downTracker.periods,level=5)
+    
+    def reset_noupd_log(self):
+        self.downTracker.empty_records()
+        newsavef = io_lib.make_filename_now(self.outfold,"log_nodata")
+        self.downTracker.savefile = newsavef
+    
 
     def download_patternInfo(self,patterncode):
         patterns_down = self.patterns_down
@@ -374,17 +380,17 @@ class DataSaver:
         gotnewdata = False
         MAXC  = 15
         cempty = 0
-        LOG_NO_DATA = self.log_no_data
-
         newresult = None
         
         while gotnewdata is False:
             self.up_pinger.ping_if_needed()
             try:
                 newresult = get_parse_updates(self.logger)
+
+                isdown = newresult.error is not None
+                self.downTracker.record(isdown)
                 if newresult.error == None:
                     gotnewdata = True
-                    io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
                     self.last_up_t = int(time.time())
                     if self.gtfs_pinger != None:
                         self.gtfs_pinger.ping_if_needed()
@@ -399,7 +405,6 @@ class DataSaver:
                     else: 
                         time.sleep(self.config.no_updates_sleep)
                     diff_lup=int(time.time()-self.last_up_t)
-                    io_lib.update_set_outage_date(LOG_NO_DATA, self.last_up_t, int(time.time()))
                     if diff_lup > 30:
                         if self.last_up_t >0:
                             msg = "last update: {} ago".format(str(datetime.timedelta(seconds=diff_lup)))
@@ -408,7 +413,7 @@ class DataSaver:
                         self.logger.debug(msg)
                     if cempty >= MAXC:
                         ## exit loop
-                        gotnewdata = True
+                        break
 
             except (requests.exceptions.ConnectionError, requests.exceptions.RequestException):
                 self.logger.info("Error, Remake session")
@@ -419,7 +424,7 @@ class DataSaver:
 
     def loop_updates_step(self):
         """
-        Downloads the new updates, and requests data if needed
+        Downloads the new updates, and requests data if needed, only once
         """    
         newres = self.get_new_updates_with_data()
         
@@ -458,13 +463,16 @@ class DataSaver:
         if rotate_file_save:
             ### UPDATE HOUR TO SAVE
             if mtimestamp > self.ts_cut:
+                ### if we're here, it's a new day, basically
                 assert get_cut_date(self.config.HOUR_CUT).timestamp() < mtimestamp
                 date_next = get_cut_date(self.config.HOUR_CUT,next_day=True)
                 self.logger.info(f"Updating saving date to {date_next}")
                 self.ts_cut = date_next.timestamp()
+                self.save_noupd_log()
+                self.reset_noupd_log()
                 self.trips_save_check(True)
                 self.patterns_save_check(True)
-            
+
             self.reset_updates()
         
         if time.time() - self.t_sess > self.config.HOURS_REMAKE_SESS*3600:

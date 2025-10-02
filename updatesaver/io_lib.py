@@ -95,6 +95,8 @@ def make_filename_time(outfold, kind, datet):
         outname = Path(outfold)/get_trips_fname(datet)
     elif kind =="patterns":
         outname = Path(outfold) / get_patterns_fname(datet)
+    elif kind == "log_nodata":
+        outname = outfold / Path(f"log_nodata_{format_date_day(datet)}.json.zstd")
     else:
         raise ValueError(f"kind {kind} not recognised")
     return outname
@@ -103,11 +105,9 @@ def make_filename_now(outfold, kind):
     return make_filename_time(outfold, kind, datetime.datetime.now())
 
 def make_filename(outfold, basename_out, kind="updates"):
-    this_date = datetime.datetime.today()
+    this_date = datetime.datetime.now()
     if kind =="updates":
         outname = outfold / Path(basename_out.format(format_date(this_date)))
-    elif kind == "log_no_data":
-        outname = outfold / Path(f"log_nodata_{format_date(this_date)}.json.zstd")
     else:
         raise ValueError(f"kind {kind} not recognised")
     return outname

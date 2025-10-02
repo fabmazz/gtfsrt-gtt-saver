@@ -9,6 +9,8 @@ import logging.handlers
 
 from . import io_lib
 
+import time
+
 
 def setup_logging(journal=False, logfile=""):
     
@@ -52,3 +54,26 @@ class RemoteMonitor:
             print("Cannot load monitoring configuration, error:",e)
             self.up_pinger=io_lib.LimitedPinger(None,10000)
             self.gtfs_up_pinger = None
+
+
+class ActiveTracker:
+    def __init__(self,savefile=None) -> None:
+        self.periods = []
+        self.current_start = -1
+        self.savefile =savefile
+
+    def record(self, isactive: bool):
+        ts = int(time.time())
+
+        if isactive:
+            if self.current_start < 0:
+                self.current_start = ts
+
+        else:
+            # not active, record end time
+            if self.current_start >= 0:
+                self.periods.append({"t_start": self.current_start, "t_end": ts})
+                self.current_start = -1
+    
+    def empty_records(self):
+        self.periods = []
