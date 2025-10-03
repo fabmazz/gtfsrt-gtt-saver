@@ -212,6 +212,10 @@ class DataSaver:
             self.ts_cut = date_next.timestamp()
 
         self.downTracker = ActiveTracker(io_lib.make_filename_now(self.outfold,"log_nodata"))
+        fdown = self.downTracker.savefile
+        if fdown is not None and fdown.exists():
+            self.downTracker.periods = io_lib.read_json_zstd(fdown)
+            self.logger.info(f"Loaded {len(self.downTracker.periods)} downtime periods from file {fdown}")
         self.reset_session()
         self.reset_updates()
         self.cycle_count = 0
