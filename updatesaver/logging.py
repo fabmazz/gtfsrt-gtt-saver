@@ -6,6 +6,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """
 import logging
 import logging.handlers
+from pathlib import Path
 
 from . import io_lib
 
@@ -57,7 +58,7 @@ class RemoteMonitor:
 
 
 class ActiveTracker:
-    def __init__(self,savefile=None) -> None:
+    def __init__(self,savefile:Path | None=None) -> None:
         self.periods = []
         self.current_start = -1
         self.savefile =savefile

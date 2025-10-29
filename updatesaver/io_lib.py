@@ -11,7 +11,7 @@ import zstandard
 import requests
 import time
 import datetime
-from pathlib import Path
+from pathlib import Path,PurePath
 
 def read_json(f, mode="r"):
     with open(f,mode) as io:
@@ -87,6 +87,7 @@ def format_date_monthweek(date:datetime.datetime):
     iso_year, iso_week, _ = date.isocalendar()
     return f"{date_part}_w{iso_week}"
 
+format_date_month = lambda date: date.strftime('%Y%m')
 format_date_pattern = format_date_halfmonth
 get_patterns_fname = lambda dt: f"patterns_{format_date_pattern(dt)}.json.zstd"
 get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
@@ -94,13 +95,15 @@ get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
 get_trips_fname = lambda dt: f"trips_{format_date_twodays(dt)}.json.zstd"
 get_trips_fname_path = lambda outfold,dt: outfold/ get_trips_fname(dt)
 
+repath = lambda x: x if isinstance(x, PurePath) else Path(x)
+
 def make_filename_time(outfold, kind, datet):
     if kind =="trips":
         outname = Path(outfold)/get_trips_fname(datet)
     elif kind =="patterns":
         outname = Path(outfold) / get_patterns_fname(datet)
     elif kind == "log_nodata":
-        outname = outfold / Path(f"log_nodata_{format_date_monthweek(datet)}.json.zstd")
+        outname = Path(outfold) / Path(f"log_nodata_{format_date_month(datet)}.json.zstd")
     else:
         raise ValueError(f"kind {kind} not recognised")
     return outname
