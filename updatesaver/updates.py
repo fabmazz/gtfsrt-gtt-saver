@@ -336,20 +336,22 @@ class DataSaver:
             fut= list(filter(lambda x: not x.done(),self.trips_future))
             self.logger.info("We have {} trips to download yet".format(len(fut)))
             self.trips_future = fut
-            if len(self.trips_down) > self.n_trips_saved:
-                ## save patterns
-                t = time.time()
-                io_lib.save_json_zstd(self.trips_fname, self.trips_down, level=6)
-                self.logger.info(f"Saved the trips in {time.time()-t:.3f} s")
-                self.n_trips_saved = len(self.trips_down)
 
+            save_trips = len(self.trips_down) > self.n_trips_saved
             ## update patterns name
             newfile = io_lib.make_filename_now(self.config.OUT_FOLDER, "trips")
             #loginfo(f"Changing trips file: {TRIPS_FNAME}")
             reset_trips = update_file and (newfile != self.trips_fname)
+
+            if save_trips or reset_trips:
+                t = time.time()
+                io_lib.save_json_zstd(self.trips_fname, self.trips_down, level=6)
+                self.logger.info(f"Saved the trips in {time.time()-t:.3f} s")
+                self.n_trips_saved = len(self.trips_down)
+            
             if reset_trips:
-                self.trips_down = []
-                self.downloaded_tripIds = set()
+                self.trips_down.clear()
+                self.downloaded_tripIds.clear() # = set()
                 self.n_trips_saved = 0
                 self.trips_fname = newfile
                 self.logger.info(f"Changing trips file: {newfile}")
@@ -376,7 +378,7 @@ class DataSaver:
                 ## update patterns name
                 self.patterns_fname = newfile
                 self.logger.info(f"Changing patterns file: {newfile}")
-                self.patterns_down = {}
+                self.patterns_down.clear()
 
     def get_new_updates_with_data(self):
         """
@@ -458,11 +460,10 @@ class DataSaver:
         if self.cycle_count % 15 == 0:
             
             datet = datetime.datetime.now()
-            ##PATTERNS
-            self.executor.submit(self.patterns_save_check, True)
-            
             ##TRIPS
             self.executor.submit(self.trips_save_check, True)
+            ##PATTERNS
+            self.executor.submit(self.patterns_save_check, True)
 
 
         if rotate_file_save:
