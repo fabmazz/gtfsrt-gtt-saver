@@ -13,10 +13,12 @@ import protobuf_json
 from . import gtfs_realtime_pb2 as gtfs_proto
 
 
-URL =  "http://percorsieorari.gtt.to.it/das_gtfsrt/vehicle_position.aspx"
+URL =  "https://percorsieorari.gtt.to.it/das_gtfsrt/vehicle_position.aspx"
 
-URL_ARRIVI = "http://percorsieorari.gtt.to.it/das_gtfsrt/trip_update.aspx"
-def get_updates(session=None):
+URL_ARRIVI = "https://percorsieorari.gtt.to.it/das_gtfsrt/trip_update.aspx"
+
+
+def get_updates(session:requests.Session|None=None):
     gtfs_realtime = gtfs_proto.FeedMessage()
     if session is not None:
         c = session.get(URL)

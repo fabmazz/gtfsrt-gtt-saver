@@ -50,7 +50,8 @@ class Update:
         self.timest = news["timestamp"]
         self.veh_num = news["vehicle"]["label"]
         self.route =  tripdat["route_id"]
-        self.trip_id = tripdat["trip_id"]
+        ### new thing: trip_id is sometimes not given
+        self.trip_id = tripdat["trip_id"] if "trip_id" in tripdat else ""
         #self.start_date 
 
         self.data = {
@@ -60,9 +61,14 @@ class Update:
         #self.logger = logger
         for k in tripdat:
             self.data[k] = tripdat[k]
+        for k in ["start_time","start_date"]:
+            if k not in tripdat:
+                self.data[k] = ""
         for k in news["position"]:
             self.data[k] = news["position"][k]
 
+    def __repr__(self) -> str:
+        return f"Update(veh={self.veh_num},route={self.route},trip_id={self.trip_id},tstamp={self.data['timestamp']},lat={self.data['latitude']},lon={self.data['longitude']})"
 
     def __hash__(self):
         return hash((self.timest, self.veh_num, self.route, self.trip_id))
