@@ -451,6 +451,9 @@ class DataSaver:
         if not self.config.no_data:
             with self.trips_lock:
                 for up in ups_add:
+                    if len(up.trip_id) == 0:
+                        self.logger.info(f"Vehicle {up.veh_num} has no trip info")
+                        continue
                     self.trips_future.append(
                         self.executor.submit(self.download_tripinfo, up.trip_id, up.route)
                     )
