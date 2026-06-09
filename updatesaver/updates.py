@@ -12,6 +12,7 @@ from pathlib import Path
 import datetime
 import time
 
+from typing import final
 import urllib.error
 import http.client
 import requests
@@ -20,8 +21,9 @@ from . import io_lib
 from . import matolib
 from . import gtt_updates
 from . import iomsg
-from .logging import ActiveTracker
+from .logging import ActiveTracker, RemoteMonitor
 from warnings import warn
+from logging import Logger
 
 from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -138,6 +140,7 @@ def last_pattern_timestamp(patts):
             t = p["timestamp"]
     return t
 
+@final
 class Configuration:
     """Configuration constants and settings"""
 
@@ -162,8 +165,9 @@ class Configuration:
         self.no_data = no_data
         self.no_updates_sleep = no_updates_sleep
 
+@final
 class DataSaver:
-    def __init__(self, logger, configdata:Configuration, up_pinger, gtfs_pinger):
+    def __init__(self, logger: Logger, configdata:Configuration, up_pinger: RemoteMonitor, gtfs_pinger: RemoteMonitor):
 
         self.executor = ThreadPoolExecutor(3)
         self.logger = logger
@@ -186,8 +190,8 @@ class DataSaver:
             self.outfold.mkdir(parents=True)
     
         timenow =  get_time_now()
-        self.patterns_fname = io_lib.get_pattern_fname_path(self.outfold, timenow)
-        self.trips_fname = io_lib.get_trips_fname_path(self.outfold, timenow)
+        self.patterns_fname: Path = io_lib.get_pattern_fname_path(self.outfold, timenow)
+        self.trips_fname: Path = io_lib.get_trips_fname_path(self.outfold, timenow)
 
         if(self.patterns_fname.exists()):
             self.patterns_down = io_lib.read_json_zstd(self.patterns_fname)
@@ -452,7 +456,7 @@ class DataSaver:
             with self.trips_lock:
                 for up in ups_add:
                     if len(up.trip_id) == 0:
-                        self.logger.info(f"Vehicle {up.veh_num} has no trip info")
+                        #self.logger.info(f"Vehicle {up.veh_num} has no trip info")
                         continue
                     self.trips_future.append(
                         self.executor.submit(self.download_tripinfo, up.trip_id, up.route)
