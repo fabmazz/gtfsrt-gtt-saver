@@ -1,0 +1,5 @@
+pandas
+msgpack
+protobuf
+requests
+zstandard
