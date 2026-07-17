@@ -12,10 +12,11 @@ from pathlib import Path
 import datetime
 import time
 
-from typing import Iterable, final, override
+from typing import Iterable, final
 import urllib.error
 import http.client
 import requests
+from typing_extensions import override
 
 from . import io_lib
 from . import matolib
