@@ -9,6 +9,7 @@ import json
 import time
 import requests
 import protobuf_json
+from typing import Union
 
 from . import gtfs_realtime_pb2 as gtfs_proto
 
@@ -18,7 +19,7 @@ URL =  "https://percorsieorari.gtt.to.it/das_gtfsrt/vehicle_position.aspx"
 URL_ARRIVI = "https://percorsieorari.gtt.to.it/das_gtfsrt/trip_update.aspx"
 
 
-def get_updates(session:requests.Session|None=None):
+def get_updates(session:Union[requests.Session,None]=None):
     gtfs_realtime = gtfs_proto.FeedMessage()
     if session is not None:
         c = session.get(URL)
