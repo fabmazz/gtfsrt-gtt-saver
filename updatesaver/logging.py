@@ -7,7 +7,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 import logging
 import logging.handlers
 from pathlib import Path
-from typing import final
+from typing import final, Union
 
 from . import io_lib
 
@@ -41,7 +41,7 @@ def setup_logging(journal=False, logfile=""):
 
 @final
 class RemoteMonitor:
-    def __init__(self, monitor_conf_file: str|Path, logger: logging.Logger) -> None:
+    def __init__(self, monitor_conf_file: Union[str,Path], logger: logging.Logger) -> None:
         try:
             conf_monitor = io_lib.read_json(monitor_conf_file)
             self.up_pinger = io_lib.LimitedPinger(conf_monitor["url_ping"],4*60)
@@ -59,7 +59,7 @@ class RemoteMonitor:
 
 
 class ActiveTracker:
-    def __init__(self,savefile:Path | None=None) -> None:
+    def __init__(self,savefile: Union[Path,None]=None) -> None:
         self.periods = []
         self.current_start = -1
         self.savefile =savefile
