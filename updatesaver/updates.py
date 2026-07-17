@@ -161,6 +161,9 @@ def save_updates_file(increm_list: list[dict], outname:Path, logger):
     tsave = time.time()-t
     logger.info(f"Saving updates took {tsave:4.3f} s")
 
+def count_empty_trip(updates: Iterable[Update]):
+    return sum(len(x.trip_id)==0 for x in updates)
+
 def last_pattern_timestamp(patts):
     t=-3
     for p in patts:
@@ -526,4 +529,5 @@ class DataSaver:
             self.reset_session()
 
     def print_amount_updates(self):
-        self.logger.info(f"Num updates: {len(self.fin_updates):6d} trips:{len(self.trips_down):4d}, pat:{len(self.patterns_down):4d}")
+        num_empty = count_empty_trip(self.fin_updates)
+        self.logger.info(f"Num updates: {len(self.fin_updates):6d} (no trips: {num_empty:6d}), trips:{len(self.trips_down):4d}, pat:{len(self.patterns_down):4d}")
