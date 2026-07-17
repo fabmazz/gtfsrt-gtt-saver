@@ -34,7 +34,7 @@ def main(
     # ---- Build the unit content ----
     unit_text = f"""\
 [Unit]
-Description={UNIT_TITLE}
+Description="{UNIT_TITLE}"
 After=network-online.target
 Wants=network-online.target
 
@@ -45,7 +45,8 @@ ExecStart={venv_python} {script_path} {" ".join(sc_args)}
 Environment="PYTHONUNBUFFERED=1"
 Restart=on-failure
 RestartSec=5
-NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=default.target
