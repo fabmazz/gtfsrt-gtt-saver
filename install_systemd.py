@@ -38,7 +38,7 @@ Description={UNIT_TITLE}
 After=network-online.target
 Wants=network-online.target
 
-[Service]s:str="main
+[Service]
 Type=simple
 WorkingDirectory={working_directory}
 ExecStart={venv_python} {script_path} {" ".join(sc_args)}
