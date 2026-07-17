@@ -37,7 +37,7 @@ def main(
     user = pwd.getpwuid(uid).pw_name
     group = grp.getgrgid(gid).gr_name
 
-    extra_sys = f"User={user}\nGroup={group}" if system else ""
+    extra_sys = f"\nUser={user}\nGroup={group}" if system else ""
 
     # ---- Build the unit content ----
     unit_text = f"""\
