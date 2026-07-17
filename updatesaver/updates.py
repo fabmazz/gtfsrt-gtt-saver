@@ -12,7 +12,7 @@ from pathlib import Path
 import datetime
 import time
 
-from typing import final
+from typing import Iterable, final, override
 import urllib.error
 import http.client
 import requests
@@ -47,13 +47,13 @@ class Update:
     Basic class to hold the updates data
     """
     def __init__(self, up_data):
-        news = up_data["vehicle"]
-        tripdat = news["trip"]
-        self.timest = news["timestamp"]
-        self.veh_num = news["vehicle"]["label"]
-        self.route =  tripdat["route_id"]
+        dat = up_data.vehicle
+        tripdat = dat.trip
+        self.timest: int = dat.timestamp
+        self.veh_num: str = dat.vehicle.label
+        self.route: str =  tripdat.route_id
         ### new thing: trip_id is sometimes not given
-        self.trip_id = tripdat["trip_id"] if "trip_id" in tripdat else ""
+        self.trip_id: str = tripdat.trip_id if tripdat.HasField("trip_id") else ""
         #self.start_date 
 
         self.data = {
@@ -61,39 +61,56 @@ class Update:
             "veh": self.veh_num
         }
         #self.logger = logger
-        for k in tripdat:
-            self.data[k] = tripdat[k]
-        for k in ["start_time","start_date"]:
-            if k not in tripdat:
-                self.data[k] = ""
-        for k in news["position"]:
-            self.data[k] = news["position"][k]
+        for k in ["start_time","start_date", "schedule_relationship", "route_id"]:
+            self.data[k] = getattr(tripdat, k) if tripdat.HasField(k) else ""
+        pos = dat.position
+        for el in pos.ListFields():
+            k = str(el[0].name)
+            self.data[k] = el[1]
 
+    def to_dict(self):
+        out = dict(self.data)
+        out["veh"] = self.veh_num
+        out["route_id"] = self.route
+        out["timestamp"] = self.timest
+        out["trip_id"] = self.trip_id
+        return out
+
+    @override
     def __repr__(self) -> str:
         return f"Update(veh={self.veh_num},route={self.route},trip_id={self.trip_id},tstamp={self.data['timestamp']},lat={self.data['latitude']},lon={self.data['longitude']})"
 
+    @override
     def __hash__(self):
         return hash((self.timest, self.veh_num, self.route, self.trip_id))
     
+    @override
     def __eq__(self, other):
         return self.timest == other.timest and self.veh_num == other.veh_num and self.route == other.route
 
+    @override
     def __str__(self):
         return f"ts: {self.timest}, veh: {self.veh_num}, route: {self.route}"
 
     def get_service_day(self):
-        try:
+        s = self.data["start_date"]
+        if len(s)==0:
+            return "00000000"
+        else:
+            return s
+"""try:
             return self.data["start_date"]
         except:
             #self.logger.debug("Update has no start_date")
             return "00000000"
+"""
 
 Result = namedtuple("Result", ["data","error"])
 
 def get_parse_updates(logger=None,session=None, ntries=40):
     gotit = False
     count=0
-    data = {}
+    data = None
     while (not gotit and count<ntries):
         try:
             data = gtt_updates.get_updates(session=session)
@@ -112,21 +129,31 @@ def get_parse_updates(logger=None,session=None, ntries=40):
         logdebug(logger,f"Cannot get an update after {ntries} trials")
         return Result(tuple(),"TRIALOUT")
 
-    keys = data.keys()
+    #keys = data.keys()
     #if len(keys)>2 or "header" not in keys or "entity" not in keys:
     #    logdebug(logger,keys)
-    
-    if "entity" not in keys:
+    try:
+        return Result((Update(d) for d in data.entity), error=None)
+    except Exception as e:
+        logdebug(logger, f"Cannot get entity, error: {e}")
+        return Result(tuple(),error="EMPTY")
+
+"""    
+    if data is None or data.:
         logdebug(logger,"NO PAYLOAD, keys: {}".format(list(keys)))
         return Result(tuple(), "EMPTY")
 
     return Result((Update(d) for d in data["entity"]), None)
+"""
 
-def process_updates(ups_set):
+def process_updates(ups_set: Iterable[Update]):
+    """
+    Transform a set of updates object into a dict for writing
+    """
     gen = sorted(ups_set, key=lambda x: x.timest)
-    return  [x.data for x in gen]
+    return  [x.to_dict() for x in gen]
 
-def save_updates_file(increm_list, outname, logger):
+def save_updates_file(increm_list: list[dict], outname:Path, logger):
     #print("Saving...", end="")
     t = time.time()
     iomsg.save_msgpack_zstd(outname, increm_list, level=5)
@@ -243,7 +270,7 @@ class DataSaver:
         """
         Reset updates and no data tracking, clearing up the data and changing the files name
         """
-        self.fin_updates = set()
+        self.fin_updates: set[Update] = set()
         self.updates_out = []
         conf = self.config
         self.file_save = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT)
