@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import sys
+import subprocess
+from pathlib import Path
+
+UNIT_TITLE = "GTFS RT Updates Downloader service (Torino)"
+
+def run(cmd):
+    subprocess.run(cmd, check=True)
+
+def main(
+    script_with_args:str="main.py",
+    unit_name:str="gtfs_updatesaver.service",
+    dummy:bool=False
+    ):
+    # Path to the folder that contains your venv and your script
+    project_dir = Path.cwd()#Path.home() / "path/to/your/project"
+
+    sc_args = script_with_args.split(" ")
+    script_name= sc_args.pop(0)
+    
+    venv_python = Path(sys.executable) #project_dir / "venv" / "bin" / "python"
+    script_path = project_dir / script_name
+
+    # Optional: how systemd will launch it
+    working_directory = project_dir
+
+    # Where to write the unit file for your user
+    unit_dir = Path.home() / ".config" / "systemd" / "user"
+    unit_path = unit_dir / unit_name
+
+    # ---- Build the unit content ----
+    unit_text = f"""\
+[Unit]
+Description={UNIT_TITLE}
+After=network-online.target
+Wants=network-online.target
+
+[Service]s:str="main
+Type=simple
+WorkingDirectory={working_directory}
+ExecStart={venv_python} {script_path} {" ".join(sc_args)}
+Environment="PYTHONUNBUFFERED=1"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
+"""
+
+    # ---- Validate paths ----
+    if not venv_python.exists():
+        raise FileNotFoundError(f"venv python not found: {venv_python}")
+    if not script_path.exists():
+        raise FileNotFoundError(f"python script not found: {script_path}")
+
+    if dummy:
+        ### do not really install, just print the content
+        print("====== Content of the systemd unit =======")
+        print(unit_text)
+        # don't do anything else
+        return
+
+    # ---- Write the unit file ----
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    unit_path.write_text(unit_text, encoding="utf-8")
+    print(f"Wrote unit file: {unit_path}")
+
+    # ---- Reload + enable ----
+    # Note: systemctl --user affects your current user instance
+    run(["systemctl", "--user", "daemon-reload"])
+    run(["systemctl", "--user", "enable", "--now", unit_name])
+
+    print(f"Enabled and started: {unit_name}")
+    print("Check logs with:")
+    print(f"  journalctl --user -u {unit_name} -f")
+
+if __name__ == "__main__":
+    argp = argparse.ArgumentParser("Systemd unit installer")
+    argp.add_argument("script_name", help="name of the script file to run")
+    argp.add_argument("--unit_name", default="gtfs_updatesaver.service")
+    argp.add_argument("--dummy", action="store_true", help="Write only the content of the unit to screen")
+
+    args = argp.parse_args()
+
+    main(args.script_name, unit_name=args.unit_name, dummy=args.dummy)
