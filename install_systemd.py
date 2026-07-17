@@ -126,7 +126,7 @@ if __name__ == "__main__":
     argp = argparse.ArgumentParser("Systemd unit installer")
     argp.add_argument("action", choices=["install", "print", "save"])
     argp.add_argument("script_name", help="name of the script file to run")
-    argp.add_argument("--unit_name", default="gtfs_updatesaver.service")
+    argp.add_argument("--unit_name", default="gtfs_updatesaver")
     argp.add_argument("--system", action="store_true", help="Write the unit as system one")
 
     args = argp.parse_args()
