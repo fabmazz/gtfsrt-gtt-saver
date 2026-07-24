@@ -118,3 +118,76 @@ def make_filename(outfold, basename_out, kind="updates"):
     else:
         raise ValueError(f"kind {kind} not recognised")
     return outname
+
+# ---- Protobuf reading and writing ----
+import struct
+
+
+def write_protobuf_zstd(filename, proto_messages, level=3, mode='wb'):
+    """
+    Scrive una sequenza di messaggi Protobuf in un file compresso zstd.
+
+    Args:
+        filename: percorso del file di destinazione.
+        proto_messages: iterabile di messaggi Protobuf da scrivere
+            (es. una lista, un generatore, ecc.).
+        level: livello di compressione zstd (default 3).
+        mode: 'wb' per sovrascrivere, 'ab' per accodare (creerà un
+            nuovo frame zstd concatenato a quelli esistenti).
+    """
+    cctx = zstandard.ZstdCompressor(level=level)
+
+    with open(filename, mode) as fh:
+        with cctx.stream_writer(fh) as writer:
+            for mess in proto_messages:
+                data = mess.SerializeToString()
+                length_prefix = struct.pack('>I', len(data))
+                writer.write(length_prefix + data)
+    # Il blocco 'with' su stream_writer garantisce la finalizzazione
+    # del frame zstd (equivalente al close() di prima)
+
+def read_protobuf_zstd(filename, proto_class):
+    """
+    Legge un file compresso zstd e restituisce (yield) i messaggi
+    Protobuf uno alla volta.
+
+    Args:
+        filename: percorso del file da leggere.
+        proto_class: classe del messaggio Protobuf da istanziare
+            per ogni record letto.
+
+    Yields:
+        Istanze di proto_class, una per ogni messaggio letto dal file.
+    """
+    dctx = zstandard.ZstdDecompressor()
+
+    def read_exact(reader, n):
+        """Legge esattamente n byte, gestendo letture parziali."""
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = reader.read(n - len(buf))
+            if not chunk:
+                break
+            buf.extend(chunk)
+        return bytes(buf)
+
+    with open(filename, 'rb') as fh:
+        with dctx.stream_reader(fh, read_across_frames=True) as reader:
+            while True:
+                length_bytes = read_exact(reader, 4)
+
+                if not length_bytes:
+                    return  # fine del file, tutto ok
+
+                if len(length_bytes) < 4:
+                    raise EOFError("File troncato durante la lettura della lunghezza.")
+
+                msg_length = struct.unpack('>I', length_bytes)[0]
+
+                data = read_exact(reader, msg_length)
+                if len(data) != msg_length:
+                    raise EOFError("File troncato: payload incompleto.")
+
+                msg = proto_class()
+                msg.ParseFromString(data)
+                yield msg

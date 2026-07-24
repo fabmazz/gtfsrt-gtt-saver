@@ -281,9 +281,10 @@ class DataSaver:
     def save_updates(self):
         #save_updates_file(self.updates_out, self.file_save, self.logger)
         t0 = time.time()
-        writer = CompressedProtobufWriter(self.file_save, append=False)
-        writer.write_messages(self.updates_out)
-        writer.close()
+        #writer = CompressedProtobufWriter(self.file_save, append=False)
+        #writer.write_messages(self.updates_out)
+        #writer.close()
+        io_lib.write_protobuf_zstd(self.file_save, self.updates_out, level=5)
         tsave  = time.time() -t0
         self.logger.info(f"Saved updates in {tsave:4.3f} s")
 
