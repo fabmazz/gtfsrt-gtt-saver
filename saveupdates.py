@@ -12,11 +12,11 @@ import time
 
 CONFIG = updates.Configuration(
         monitor_conf = "monitoring.json",
-        base_name_out= "updates_{}.msgpack.zstd",
+        base_name_out= "updates_{}_protolist.gz",
         out_folder= "data",
         time_sleep  = 3,
         hour_cut = (3, 45),
-        max_updates = 130_000,
+        max_updates = 200_000,
         hours_remake_sess = 0.6,
         no_updates_sleep=4
 )

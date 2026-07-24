@@ -28,7 +28,8 @@ from logging import Logger
 
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from .proto.update_pb2 import VehicleUpdate
+from .gtfs_realtime_pb2 import VehiclePosition
+from .protowriter import CompressedProtobufWriter
 
 get_time_now = lambda: datetime.datetime.now()
 
@@ -58,6 +59,9 @@ class Update:
         ### new thing: trip_id is sometimes not given
         self.trip_id: str = tripdat.trip_id if tripdat.HasField("trip_id") else ""
         #self.start_date
+
+        self.proto = dat
+        """
         prot = VehicleUpdate()
         prot.route_id = tripdat.route_id
         prot.timestamp = dat.timestamp
@@ -75,6 +79,7 @@ class Update:
         prot.bearing = pos.bearing
 
         self.proto = prot
+    """
     def to_protobuf(self):
         return self.proto
 
@@ -142,7 +147,7 @@ def process_updates(ups_set: Iterable[Update]):
     Transform a set of updates object into a dict for writing
     """
     gen = sorted(ups_set, key=lambda x: x.timest)
-    return  [x.to_dict() for x in gen]
+    return  [x.proto for x in gen]
 
 def save_updates_file(increm_list: list[dict], outname:Path, logger):
     #print("Saving...", end="")
@@ -215,7 +220,7 @@ class DataSaver:
         self.trips_fname: Path = io_lib.get_trips_fname_path(self.outfold, timenow)
 
         if(self.patterns_fname.exists()):
-            self.patterns_down = io_lib.read_json_zstd(self.patterns_fname)
+            self.patterns_down = iomsg.read_msgpack_zstd(self.patterns_fname)
             self.logger.info("Loaded {} patterns".format(len(self.patterns_down)))
         else:
             self.logger.info("No patterns file")
@@ -223,7 +228,7 @@ class DataSaver:
 
         #init trips
         if(self.trips_fname.exists()):
-            self.trips_down = io_lib.read_json_zstd(self.trips_fname)
+            self.trips_down = iomsg.read_msgpack_zstd(self.trips_fname)
             self.downloaded_tripIds = set(t["gtfsId"] for t in self.trips_down)
             self.n_trips_saved = len(self.trips_down)
             self.logger.info(f"Loaded {len(self.downloaded_tripIds)} trips")
@@ -267,12 +272,20 @@ class DataSaver:
         self.fin_updates: set[Update] = set()
         self.updates_out = []
         conf = self.config
+        # change the file name
         self.file_save = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT)
+        # change the writer
         self.logger.info(f"Emptied the updates, changed saving file to {self.file_save}")
 
 
     def save_updates(self):
-        save_updates_file(self.updates_out, self.file_save, self.logger)
+        #save_updates_file(self.updates_out, self.file_save, self.logger)
+        t0 = time.time()
+        writer = CompressedProtobufWriter(self.file_save, append=False)
+        writer.write_messages(self.updates_out)
+        writer.close()
+        tsave  = time.time() -t0
+        self.logger.info(f"Saved updates in {tsave:4.3f} s")
 
     def save_noupd_log(self):
         io_lib.save_json_zstd(self.downTracker.savefile, self.downTracker.periods,level=5)
@@ -376,7 +389,7 @@ class DataSaver:
 
             if save_trips or reset_trips:
                 t = time.time()
-                io_lib.save_json_zstd(self.trips_fname, self.trips_down, level=6)
+                iomsg.save_msgpack_zstd(self.trips_fname, self.trips_down, level=6)
                 self.logger.info(f"Saved the trips in {time.time()-t:.3f} s")
                 self.n_trips_saved = len(self.trips_down)
             
@@ -399,7 +412,7 @@ class DataSaver:
             self.logger.info("We have {} patterns to download yet".format(len(fut)))
             self.patterns_future = fut
             t = time.time()
-            io_lib.save_json_zstd(patterns_file,self.patterns_down, level=5)
+            iomsg.save_msgpack_zstd(patterns_file,self.patterns_down, level=5)
             ndown = len(self.patterns_future)
             self.logger.info(f"Saved the patterns in {time.time()-t:.3f} s, {ndown} patterns to be downloaded")
 

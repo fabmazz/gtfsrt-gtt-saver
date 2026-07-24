@@ -89,10 +89,10 @@ def format_date_monthweek(date:datetime.datetime):
 
 format_date_month = lambda date: date.strftime('%Y%m')
 format_date_pattern = format_date_halfmonth
-get_patterns_fname = lambda dt: f"patterns_{format_date_pattern(dt)}.json.zstd"
+get_patterns_fname = lambda dt: f"patterns_{format_date_pattern(dt)}.msgpack.zstd"
 get_pattern_fname_path = lambda outfold, dt: outfold/ get_patterns_fname(dt)
 
-get_trips_fname = lambda dt: f"trips_{format_date_twodays(dt)}.json.zstd"
+get_trips_fname = lambda dt: f"trips_{format_date_twodays(dt)}.msgpack.zstd"
 get_trips_fname_path = lambda outfold,dt: outfold/ get_trips_fname(dt)
 
 repath = lambda x: x if isinstance(x, PurePath) else Path(x)
