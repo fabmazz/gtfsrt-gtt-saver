@@ -14,13 +14,13 @@ message VehicleUpdate {
   string route_id = 3;
 
   // Geographic latitude of the vehicle.
-  double latitude = 4;
+  float latitude = 4;
 
   // Geographic longitude of the vehicle.
-  double longitude = 5;
+  float longitude = 5;
 
   // Direction the vehicle is facing, in degrees.
-  double bearing = 6;
+  float bearing = 6;
 
   // Identifier of the trip the vehicle is on.
   string trip_id = 7;
@@ -32,5 +32,5 @@ message VehicleUpdate {
   string start_date = 9;
 
   // Relationship to the schedule (e.g., 0 = scheduled, 1 = added, 2 = unscheduled, etc.).
-  int64 schedule_relationship = 10;
+  int32 schedule_relationship = 10;
 }
