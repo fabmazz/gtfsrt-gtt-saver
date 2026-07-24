@@ -18,6 +18,8 @@ import http.client
 import requests
 from typing_extensions import override
 
+from updatesaver.datasaver import DataCollector
+
 from . import io_lib
 from . import matolib
 from . import gtt_updates
@@ -193,7 +195,7 @@ class Configuration:
 
 @final
 class DataSaver:
-    def __init__(self, logger: Logger, configdata:Configuration, up_pinger: RemoteMonitor, gtfs_pinger: RemoteMonitor):
+    def __init__(self, logger: Logger, configdata:Configuration, up_pinger: io_lib.LimitedPinger, gtfs_pinger: io_lib.LimitedPinger):
 
         self.executor = ThreadPoolExecutor(3)
         self.logger = logger
@@ -202,8 +204,10 @@ class DataSaver:
         self.last_up_t = -1
         self.gtfs_pinger = gtfs_pinger
 
-        self.patterns_lock = Lock()
-        self.trips_lock = Lock()
+        #self.patterns_lock = Lock()
+        #self.trips_lock = Lock()
+        self.patternWriter = DataCollector("patterns", dict())
+        self.tripWriter = DataCollector("trips", list())
 
         self.patterns_future = []
         self.trips_future = []
@@ -220,24 +224,24 @@ class DataSaver:
         self.trips_fname: Path = io_lib.get_trips_fname_path(self.outfold, timenow)
 
         if(self.patterns_fname.exists()):
-            self.patterns_down = iomsg.read_msgpack_zstd(self.patterns_fname)
-            self.logger.info("Loaded {} patterns".format(len(self.patterns_down)))
+            patterns_down = iomsg.read_msgpack_zstd(self.patterns_fname)
+            self.logger.info("Loaded {} patterns".format(len(patterns_down)))
         else:
             self.logger.info("No patterns file")
-            self.patterns_down = {}
+            patterns_down = {}
+        self.patternWriter.set_data(patterns_down)
 
         #init trips
         if(self.trips_fname.exists()):
-            self.trips_down = iomsg.read_msgpack_zstd(self.trips_fname)
-            self.downloaded_tripIds = set(t["gtfsId"] for t in self.trips_down)
-            self.n_trips_saved = len(self.trips_down)
+            trips_down = iomsg.read_msgpack_zstd(self.trips_fname)
+            self.downloaded_tripIds = set(t["gtfsId"] for t in trips_down)
+            self.tripWriter.add_written(len(trips_down))
+            self.tripWriter.set_data(list(trips_down))
             self.logger.info(f"Loaded {len(self.downloaded_tripIds)} trips")
 
         else:
             self.logger.info("No trips file")
-            self.trips_down = []
             self.downloaded_tripIds = set()
-            self.n_trips_saved = 0
 
         starttime = int(time.time())
         
@@ -299,13 +303,13 @@ class DataSaver:
     
 
     def download_patternInfo(self,patterncode):
-        patterns_down = self.patterns_down
         try:
             pattern = matolib.get_pattern_info(patterncode)
             pattern["timestamp"] = int(time.time())
             code = pattern["code"]
-            with self.patterns_lock: 
+            with self.patternWriter.lock: 
                 ## use lock
+                patterns_down = self.patternWriter.data
                 if code not in patterns_down:
                     patterns_down[code] = [pattern]
                 else:
@@ -332,15 +336,13 @@ class DataSaver:
         #global DOWNLOADED_TRIPS, TRIPS_DOWN, PATTERNS_DOWN
         
         downloadedTrips = self.downloaded_tripIds
-        tripsDown = self.trips_down
-        patternsDown = self.patterns_down
         
         gtfsid=f"gtt:{gtfsname}"
         if gtfsid=="gtt:NoneU":
             # in some cases the trip is a text 'None'
             return
         tripelm = {}
-        with self.trips_lock:
+        with self.tripWriter.lock:
             if gtfsid in downloadedTrips:
                 ## already downloaded
                 return
@@ -351,7 +353,8 @@ class DataSaver:
             tripelm = dict(gtfsId=trip_d["gtfsId"], serviceId=trip_d["serviceId"], headsign=trip_d["tripHeadsign"],
                                 routeId=trip_d["route"]["gtfsId"], patternCode=trip_d["pattern"]["code"],
                                 patternDate=io_lib.format_date_pattern(md))
-            with self.trips_lock:
+            with self.tripWriter.lock:
+                tripsDown = self.tripWriter.data
                 if gtfsid not in self.downloaded_tripIds:
                     tripsDown.append(tripelm)
                     downloadedTrips.add(gtfsid)
@@ -364,7 +367,8 @@ class DataSaver:
         if keyPat in tripelm:
             patCode = tripelm[keyPat]
             ts = int(time.time())
-            with self.patterns_lock:
+            with self.patternWriter.lock:
+                patternsDown = self.patternWriter.data
                 if(patCode not in patternsDown) or (
                     last_pattern_timestamp(patternsDown[patCode])-ts > (2)*3600): ## 8 hours have already passed
                     self.patterns_future.append(
@@ -373,16 +377,16 @@ class DataSaver:
 
         
     def trips_save_check(self, update_file=True):
-        #global TRIPS_FUT, TRIPS_DOWN, N_TRIPS_SAVED, DOWNLOADED_TRIPS
-        with self.trips_lock:
+
+        with self.tripWriter.lock:
             futures_to_wait = list(self.trips_future)  # copia
         wait(futures_to_wait,timeout=60)
-        with self.trips_lock:
+        with self.tripWriter.lock:
             fut= list(filter(lambda x: not x.done(),self.trips_future))
             self.logger.info("We have {} trips to download yet".format(len(fut)))
             self.trips_future = fut
 
-            save_trips = len(self.trips_down) > self.n_trips_saved
+            save_trips = len(self.tripWriter.data) > self.tripWriter.nwritten
             ## update patterns name
             newfile = io_lib.make_filename_now(self.config.OUT_FOLDER, "trips")
             #loginfo(f"Changing trips file: {TRIPS_FNAME}")
@@ -390,32 +394,46 @@ class DataSaver:
 
             if save_trips or reset_trips:
                 t = time.time()
+                tripsSave = self.tripWriter.data
                 iomsg.save_msgpack_zstd(self.trips_fname, self.trips_down, level=6)
                 self.logger.info(f"Saved the trips in {time.time()-t:.3f} s")
-                self.n_trips_saved = len(self.trips_down)
+                self.tripWriter.set_written(len(tripsSave))
             
             if reset_trips:
-                self.trips_down.clear()
+                self.tripWriter.data.clear()
+                self.tripWriter.set_written(0)
                 self.downloaded_tripIds.clear() # = set()
-                self.n_trips_saved = 0
                 self.trips_fname = newfile
                 self.logger.info(f"Changing trips file: {newfile}")
 
+    def n_patterns_down(self):
+        return sum(len(d) for x,d in self.patternWriter.data.items())
+
+    def save_patterns_file_if_needed(self, force:bool = False):
+        """
+        Actually save the patterns, to be called from inside a pattern lock!!
+        """
+        npatts = self.n_patterns_down()
+        if force or npatts > self.patternWriter.nwritten:
+            t = time.time()
+            iomsg.save_msgpack_zstd(self.patterns_fname, self.patternWriter.data, level=5)
+            self.patternWriter.set_written(npatts)
+            self.logger.info(f"Saved {npatts} patterns in {time.time()-t:.3f} s")
 
     def patterns_save_check(self, update_file=True):
         #global PATTERNS_FUT, PATTERNS_DOWN, OUT_FOLDER
-        patterns_file = self.patterns_fname
-        with self.patterns_lock:
+
+        with self.patternWriter.lock:
             futures_wait = list(self.patterns_future)
-        wait(futures_wait, timeout=60)
-        with self.patterns_lock:
+        _ =wait(futures_wait, timeout=60)
+        with self.patternWriter.lock:
             fut = list(filter(lambda x: not x.done(),self.patterns_future))
             self.logger.info("We have {} patterns to download yet".format(len(fut)))
             self.patterns_future = fut
-            t = time.time()
-            iomsg.save_msgpack_zstd(patterns_file,self.patterns_down, level=5)
+            
+            self.save_patterns_file_if_needed()
             ndown = len(self.patterns_future)
-            self.logger.info(f"Saved the patterns in {time.time()-t:.3f} s, {ndown} patterns to be downloaded")
+            self.logger.info(f"Still need to download {ndown} patterns")
 
             newfile = io_lib.make_filename_now(self.config.OUT_FOLDER,"patterns")
             reset_patterns = update_file and (self.patterns_fname != newfile)
@@ -423,7 +441,7 @@ class DataSaver:
                 ## update patterns name
                 self.patterns_fname = newfile
                 self.logger.info(f"Changing patterns file: {newfile}")
-                self.patterns_down.clear()
+                self.patternWriter.data.clear()
 
     def get_new_updates_with_data(self):
         """
@@ -488,7 +506,7 @@ class DataSaver:
         self.updates_out.extend(process_updates(ups_add))
         ### add updates tripId
         if not self.config.no_data:
-            with self.trips_lock:
+            with self.tripWriter.lock:
                 for up in ups_add:
                     if len(up.trip_id) == 0:
                         #self.logger.info(f"Vehicle {up.veh_num} has no trip info")
@@ -534,4 +552,4 @@ class DataSaver:
 
     def print_amount_updates(self):
         num_empty = count_empty_trip(self.fin_updates)
-        self.logger.info(f"Num updates: {len(self.fin_updates):6d} (no trips: {num_empty:6d}), trips:{len(self.trips_down):4d}, pat:{len(self.patterns_down):4d}")
+        self.logger.info(f"Num updates: {len(self.fin_updates):6d} (no trips: {num_empty:6d}), trips:{len(self.tripWriter.data):4d}, pat:{self.n_patterns_down():4d}")
