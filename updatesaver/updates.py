@@ -24,7 +24,7 @@ from . import io_lib
 from . import matolib
 from . import gtt_updates
 from . import iomsg
-from .logging import ActiveTracker, RemoteMonitor
+from .logging import ActiveTracker, RemoteMonitor, run_script_f
 from warnings import warn
 from logging import Logger
 
@@ -194,7 +194,9 @@ class Configuration:
                  max_updates: int,
                  hours_remake_sess: float,
                  no_data: bool = False,
-                 no_updates_sleep:int = 3):
+                 no_updates_sleep:int = 3,
+                 processing_file: str = ""
+                 ):
         
         self.MONITOR_CONF = monitor_conf
         self.BASE_NAME_OUT = base_name_out
@@ -205,12 +207,13 @@ class Configuration:
         self.HOURS_REMAKE_SESS = hours_remake_sess
         self.no_data = no_data
         self.no_updates_sleep = no_updates_sleep
+        self.processing_file = processing_file
 
 @final
 class DataSaver:
     def __init__(self, logger: Logger, configdata:Configuration, up_pinger: io_lib.LimitedPinger, gtfs_pinger: io_lib.LimitedPinger):
 
-        self.executor = ThreadPoolExecutor(3)
+        self.executor = ThreadPoolExecutor(4)
         self.logger = logger
         self.config = configdata
         self.up_pinger = up_pinger
@@ -289,12 +292,12 @@ class DataSaver:
         self.fin_updates: set[Update] = set()
         self.updates_out = []
         conf = self.config
-        self.file_save = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT)
-        self.logger.info(f"Emptied the updates, changed saving file to {self.file_save}")
+        self.file_save_ups = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT)
+        self.logger.info(f"Emptied the updates, changed saving file to {self.file_save_ups}")
 
 
     def save_updates(self):
-        save_updates_file(self.updates_out, self.file_save, self.logger)
+        save_updates_file(self.updates_out, self.file_save_ups, self.logger)
 
     def save_noupd_log(self):
         io_lib.save_json_zstd(self.downTracker.savefile, self.downTracker.periods,level=5)
@@ -537,6 +540,12 @@ class DataSaver:
 
 
         if rotate_file_save:
+            ## launch processing before resetting the file name
+        
+            pr = self.config.processing_file
+            if len(pr)>0:
+                self.logger.info(f"Launch processing: {pr} {self.file_save_ups}")
+                fut = self.executor.submit(run_script_f, [pr, str(self.file_save_ups)])
             ### UPDATE HOUR TO SAVE
             if mtimestamp > self.ts_cut:
                 ### if we're here, it's a new day, basically

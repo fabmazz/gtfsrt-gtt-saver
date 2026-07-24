@@ -18,7 +18,8 @@ CONFIG = updates.Configuration(
         hour_cut = (3, 45),
         max_updates = 130_000,
         hours_remake_sess = 0.6,
-        no_updates_sleep=4
+        no_updates_sleep=4,
+        processing_file="convert_upds.py"
 )
 
 
