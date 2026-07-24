@@ -1,0 +1,36 @@
+syntax = "proto3";
+package transit_updates;
+
+option java_package = "it.fabmazz.transit.updates";
+// Message representing a vehicle position / trip record.
+message VehicleUpdate {
+  // Unix epoch time in milliseconds (or seconds, depending on your system).
+  int64 timestamp = 1;
+
+  // Vehicle identifier.
+  string veh = 2;
+
+  // Identifier of the route the vehicle is serving.
+  string route_id = 3;
+
+  // Geographic latitude of the vehicle.
+  double latitude = 4;
+
+  // Geographic longitude of the vehicle.
+  double longitude = 5;
+
+  // Direction the vehicle is facing, in degrees.
+  double bearing = 6;
+
+  // Identifier of the trip the vehicle is on.
+  string trip_id = 7;
+
+  // Scheduled start time of the trip (HH:MM:SS format).
+  string start_time = 8;
+
+  // Scheduled start date of the trip (YYYYMMDD format).
+  string start_date = 9;
+
+  // Relationship to the schedule (e.g., 0 = scheduled, 1 = added, 2 = unscheduled, etc.).
+  int64 schedule_relationship = 10;
+}
