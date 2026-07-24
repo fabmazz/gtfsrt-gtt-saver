@@ -77,6 +77,15 @@ class Update:
         out["trip_id"] = self.trip_id
         return out
 
+    def get_data(self, key:str):
+        if key in self.data:
+            return self.data[key]
+        else:
+            return None
+
+    def get_position(self):
+        return (self.get_data("latitude"), self.get_data("longitude"))
+
     @override
     def __repr__(self) -> str:
         return f"Update(veh={self.veh_num},route={self.route},trip_id={self.trip_id},tstamp={self.data['timestamp']},lat={self.data['latitude']},lon={self.data['longitude']})"
@@ -87,24 +96,23 @@ class Update:
     
     @override
     def __eq__(self, other):
-        return self.timest == other.timest and self.veh_num == other.veh_num and self.route == other.route
+        return isinstance(other, Update) and self.timest == other.timest and self.veh_num == other.veh_num \
+            and self.route == other.route and self.trip_id == other.trip_id
 
     @override
     def __str__(self):
         return f"ts: {self.timest}, veh: {self.veh_num}, route: {self.route}"
 
     def get_service_day(self):
-        s = self.data["start_date"]
-        if len(s)==0:
-            return "00000000"
-        else:
-            return s
-"""try:
-            return self.data["start_date"]
+        s = self.get_data("start_date")
+        default = "00000000"
+        try:
+            if s is None or len(s)==0:
+                return default
+            else:
+                return str(s)
         except:
-            #self.logger.debug("Update has no start_date")
-            return "00000000"
-"""
+            return default
 
 Result = namedtuple("Result", ["data","error"])
 
