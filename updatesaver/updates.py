@@ -28,6 +28,8 @@ from logging import Logger
 
 from concurrent.futures import ThreadPoolExecutor, wait
 
+from .proto.update_pb2 import VehicleUpdate
+
 get_time_now = lambda: datetime.datetime.now()
 
 def logdebug(logger,message):
@@ -55,40 +57,30 @@ class Update:
         self.route: str =  tripdat.route_id
         ### new thing: trip_id is sometimes not given
         self.trip_id: str = tripdat.trip_id if tripdat.HasField("trip_id") else ""
-        #self.start_date 
+        #self.start_date
+        prot = VehicleUpdate()
+        prot.route_id = tripdat.route_id
+        prot.timestamp = dat.timestamp
+        prot.veh = self.veh_num
+        prot.schedule_relationship = tripdat.schedule_relationship
 
-        self.data = {
-            "timestamp": self.timest,
-            "veh": self.veh_num
-        }
-        #self.logger = logger
-        for k in ["start_time","start_date", "schedule_relationship", "route_id"]:
-            self.data[k] = getattr(tripdat, k) if tripdat.HasField(k) else ""
+        for k in ["start_time","start_date"]:
+            setattr(prot, k,
+             getattr(tripdat, k) if tripdat.HasField(k) else "")
         pos = dat.position
-        for el in pos.ListFields():
-            k = str(el[0].name)
-            self.data[k] = el[1]
+        #for el in ["latitude","longitude","bearing"]:
+        #    setattr(prot, k, getattr(pos, el))
+        prot.latitude = pos.latitude
+        prot.longitude = pos.longitude
+        prot.bearing = pos.bearing
 
-    def to_dict(self):
-        out = dict(self.data)
-        out["veh"] = self.veh_num
-        out["route_id"] = self.route
-        out["timestamp"] = self.timest
-        out["trip_id"] = self.trip_id
-        return out
-
-    def get_data(self, key:str):
-        if key in self.data:
-            return self.data[key]
-        else:
-            return None
-
-    def get_position(self):
-        return (self.get_data("latitude"), self.get_data("longitude"))
+        self.proto = prot
+    def to_protobuf(self):
+        return self.proto
 
     @override
     def __repr__(self) -> str:
-        return f"Update(veh={self.veh_num},route={self.route},trip_id={self.trip_id},tstamp={self.data['timestamp']},lat={self.data['latitude']},lon={self.data['longitude']})"
+        return f"Update(veh={self.veh_num},route={self.route},trip_id={self.trip_id},tstamp={self.timest},lat={self.proto.latitude},lon={self.proto.longitude})"
 
     @override
     def __hash__(self):
@@ -103,16 +95,6 @@ class Update:
     def __str__(self):
         return f"ts: {self.timest}, veh: {self.veh_num}, route: {self.route}"
 
-    def get_service_day(self):
-        s = self.get_data("start_date")
-        default = "00000000"
-        try:
-            if s is None or len(s)==0:
-                return default
-            else:
-                return str(s)
-        except:
-            return default
 
 Result = namedtuple("Result", ["data","error"])
 
