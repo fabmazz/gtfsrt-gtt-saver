@@ -9,6 +9,7 @@ argp = argparse.ArgumentParser()
 argp.add_argument("folder")
 argp.add_argument("--mask", help="glob to use to find files", default="updates_*_protolist.zstd")
 argp.add_argument("-o","--fold_out",default="data_proc_df")
+argp.add_argument("-f","--force", action="store_true")
 
 args = argp.parse_args()
 
@@ -23,7 +24,7 @@ path_save.mkdir(exist_ok=True)
 for f in fold_in.glob(args.mask):
     fer = f.name.split(".")
     fname_out = path_save / f"{fer[0]}.parquet"
-    if fname_out.exists():
+    if (not args.force) and fname_out.exists():
         print(f"File {fname_out} exists, skipping {f}")
         continue
 
