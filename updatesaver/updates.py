@@ -398,7 +398,7 @@ class DataSaver:
             if save_trips or reset_trips:
                 t = time.time()
                 tripsSave = self.tripWriter.data
-                iomsg.save_msgpack_zstd(self.trips_fname, self.trips_down, level=6)
+                iomsg.save_msgpack_zstd(self.trips_fname, self.tripWriter.data, level=6)
                 self.logger.info(f"Saved the trips in {time.time()-t:.3f} s")
                 self.tripWriter.set_written(len(tripsSave))
             
