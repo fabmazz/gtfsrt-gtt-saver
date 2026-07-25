@@ -7,11 +7,13 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 import logging
 import logging.handlers
 from pathlib import Path
+import sys
 from typing import final, Union
 
 from . import io_lib
 
 import time
+import subprocess
 
 
 def setup_logging(journal=False, logfile=""):
@@ -79,3 +81,9 @@ class ActiveTracker:
     
     def empty_records(self):
         self.periods = []
+
+def run_script_f(cmd, timeout: Union[float,None]=None):
+    # text=True = decode; bufsize=1 favorisce streaming riga-per-riga
+    python_ex = sys.executable
+    p = subprocess.run([python_ex, *cmd],timeout=timeout)
+
