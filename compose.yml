@@ -1,13 +1,13 @@
 services:
   gtfsrt-monitor:
-    user: "${UID:-1000}:${GID:-1000}"
     build:
       context: .
       dockerfile: Dockerfile
     image: gtfsrt-monitor:1.0.0
     container_name: gtfsrt-monitor
     restart: unless-stopped
+    userns_mode: "keep-id"
     env_file:
       - .env
     volumes:
-      - ./rawdata:/data:Z
+      - ./rawdata:/data:z
