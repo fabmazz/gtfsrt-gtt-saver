@@ -1,4 +1,5 @@
 import argparse
+from pathlib import Path
 import signal
 import sys
 
@@ -35,9 +36,10 @@ def create_mparser():
     parser = argparse.ArgumentParser("Updater saver")
 
     parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--no-data", action="store_true",dest="no_data")
+    parser.add_argument("--no-data", action="store_true",dest="no_data", help="Do not download additional data")
     parser.add_argument("-j","--journal", dest="journal",action="store_true", help="Save log with systemd journal")
     parser.add_argument("-lf","--logfile", dest="logfile", default="", help="File to save log to")
+    parser.add_argument("--save-folder", default="", dest="savefolder", help="Folder where to save the raw data to")
 
     return parser
 
@@ -54,6 +56,8 @@ def main(argv):
     reMonitor = mlog.RemoteMonitor(CONFIG.MONITOR_CONF, mlogger)
 
     CONFIG.no_data = args.no_data
+    save_folder = str(args.savefolder)
+    CONFIG.data_folder = save_folder
     if CONFIG.no_data:
         mlogger.info("Will not download additional data on trips")
 

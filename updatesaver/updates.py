@@ -187,7 +187,7 @@ class Configuration:
         
         self.MONITOR_CONF = monitor_conf
         self.BASE_NAME_OUT = base_name_out
-        self.OUT_FOLDER = out_folder
+        self.data_folder = out_folder
         self.TIME_SLEEP = time_sleep
         self.HOUR_CUT = hour_cut
         self.MAX_UPDATES = max_updates
@@ -220,13 +220,13 @@ class DataSaver:
         self.reset()
 
         ##file names
-        self.outfold = Path(configdata.OUT_FOLDER)
-        if not self.outfold.exists():
-            self.outfold.mkdir(parents=True)
+        self.save_folder = Path(configdata.data_folder)
+        if not self.save_folder.exists():
+            self.save_folder.mkdir(parents=True)
     
         timenow =  get_time_now()
-        self.patterns_fname: Path = io_lib.get_pattern_fname_path(self.outfold, timenow)
-        self.trips_fname: Path = io_lib.get_trips_fname_path(self.outfold, timenow)
+        self.patterns_fname: Path = io_lib.get_pattern_fname_path(self.save_folder, timenow)
+        self.trips_fname: Path = io_lib.get_trips_fname_path(self.save_folder, timenow)
 
         if(self.patterns_fname.exists()):
             patterns_down = iomsg.read_msgpack_zstd(self.patterns_fname)
@@ -256,7 +256,7 @@ class DataSaver:
             self.logger.info(f"Updating saving date to {date_next}")
             self.ts_cut = date_next.timestamp()
 
-        self.downTracker = ActiveTracker(io_lib.make_filename_now(self.outfold,"log_nodata"))
+        self.downTracker = ActiveTracker(io_lib.make_filename_now(self.save_folder,"log_nodata"))
         fdown = self.downTracker.savefile
         if fdown is not None and fdown.exists():
             self.downTracker.periods = io_lib.read_json_zstd(fdown)
@@ -282,7 +282,7 @@ class DataSaver:
         self.updates_out = []
         conf = self.config
         # change the file name
-        self.file_save_ups = io_lib.make_filename(conf.OUT_FOLDER, conf.BASE_NAME_OUT)
+        self.file_save_ups = io_lib.make_filename(conf.data_folder, conf.BASE_NAME_OUT)
         # change the writer
         self.logger.info(f"Emptied the updates, changed saving file to {self.file_save_ups}")
 
@@ -301,7 +301,7 @@ class DataSaver:
         io_lib.save_json_zstd(self.downTracker.savefile, self.downTracker.periods,level=5)
     
     def reset_noupd_log_if_needed(self):
-        newsavef = io_lib.make_filename_now(self.outfold,"log_nodata")
+        newsavef = io_lib.make_filename_now(self.save_folder,"log_nodata")
         if self.downTracker.savefile != newsavef:
             self.downTracker.empty_records()
             self.downTracker.savefile = newsavef
@@ -393,7 +393,7 @@ class DataSaver:
 
             save_trips = len(self.tripWriter.data) > self.tripWriter.nwritten
             ## update patterns name
-            newfile = io_lib.make_filename_now(self.config.OUT_FOLDER, "trips")
+            newfile = io_lib.make_filename_now(self.config.data_folder, "trips")
             #loginfo(f"Changing trips file: {TRIPS_FNAME}")
             reset_trips = update_file and (newfile != self.trips_fname)
 
@@ -440,7 +440,7 @@ class DataSaver:
             ndown = len(self.patterns_future)
             self.logger.info(f"Still need to download {ndown} patterns")
 
-            newfile = io_lib.make_filename_now(self.config.OUT_FOLDER,"patterns")
+            newfile = io_lib.make_filename_now(self.config.data_folder,"patterns")
             reset_patterns = update_file and (self.patterns_fname != newfile)
             if reset_patterns:
                 ## update patterns name
