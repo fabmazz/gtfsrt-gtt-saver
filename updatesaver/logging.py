@@ -1,5 +1,5 @@
 """
-Copyright (C) 2025  Fabio Mazza
+Copyright (C) 2025-2026  Fabio Mazza
 This Source Code Form is subject to the terms of the Mozilla Public
 License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -8,6 +8,7 @@ import logging
 import logging.handlers
 from pathlib import Path
 import sys
+import os
 from typing import final, Union
 
 from . import io_lib
@@ -44,19 +45,36 @@ def setup_logging(journal=False, logfile=""):
 @final
 class RemoteMonitor:
     def __init__(self, monitor_conf_file: Union[str,Path], logger: logging.Logger) -> None:
+        URL_ping = ""
+        URL_gtfs = ""
         try:
             conf_monitor = io_lib.read_json(monitor_conf_file)
-            self.up_pinger = io_lib.LimitedPinger(conf_monitor["url_ping"],4*60)
+            URL_ping = conf_monitor.get("url_ping", "")
+            URL_gtfs = conf_monitor.get("url_gtt_gtfs_ping","")
+        except FileNotFoundError as e:
+            logger.info("Cannot load configuration from file, error:"+str(e))
+            if URL_ping == "":
+                z= os.getenv("MNTR_URL_SERVICE")
+                if z:
+                    URL_ping = z
+                    logger.info("--- Got URL for service ping from environment ----")
+
+            if URL_gtfs == "":
+                z= os.getenv("MNTR_URL_GTFS")
+                if z:
+                    URL_gtfs = z
+                    logger.info("--- Got URL for gtfs ping from environment ----")
+
+        if URL_ping != "":
+            self.up_pinger = io_lib.LimitedPinger(URL_ping,4*60)
             self.up_pinger.ping_if_needed()
             logger.info("Started pinger for service")
-            if "url_gtt_gtfs_ping" in conf_monitor:
-                self.gtfs_up_pinger = io_lib.LimitedPinger(conf_monitor["url_gtt_gtfs_ping"], 2*60)
-                logger.info("Started pinger for GTFS data")
-            else:
-                self.gtfs_up_pinger = None
-        except Exception as e:
-            print("Cannot load monitoring configuration, error:",e)
-            self.up_pinger=io_lib.LimitedPinger(None,10000)
+        else:
+            self.up_pinger = None
+        if URL_gtfs != "":
+            self.gtfs_up_pinger = io_lib.LimitedPinger(URL_gtfs, 2*60)
+            logger.info("Started pinger for GTFS data")
+        else:
             self.gtfs_up_pinger = None
 
 

@@ -12,7 +12,7 @@ from pathlib import Path
 import datetime
 import time
 
-from typing import Iterable, final
+from typing import Iterable, Union, final
 import urllib.error
 import http.client
 import requests
@@ -198,7 +198,9 @@ class Configuration:
 
 @final
 class DataSaver:
-    def __init__(self, logger: Logger, configdata:Configuration, up_pinger: io_lib.LimitedPinger, gtfs_pinger: io_lib.LimitedPinger):
+    def __init__(self, logger: Logger, configdata:Configuration, 
+        up_pinger: Union[io_lib.LimitedPinger,None], 
+        gtfs_pinger: Union[io_lib.LimitedPinger,None]):
 
         self.executor = ThreadPoolExecutor(4)
         self.logger = logger
@@ -456,7 +458,8 @@ class DataSaver:
         newresult = None
         
         while gotnewdata is False:
-            self.up_pinger.ping_if_needed()
+            if self.up_pinger:
+                self.up_pinger.ping_if_needed()
             try:
                 newresult = get_parse_updates(self.logger)
 
