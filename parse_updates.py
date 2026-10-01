@@ -21,14 +21,18 @@ fold_in = Path(args.folder)
 path_save = Path(args.fold_out)
 path_save.mkdir(exist_ok=True)
 
-for f in fold_in.glob(args.mask):
+z = list(fold_in.glob(args.mask))
+c = 1
+for f in z:
     fer = f.name.split(".")
     fname_out = path_save / f"{fer[0]}.parquet"
+    cpr = f"{c:3d}/{len(z)}"
+    c+=1
     if (not args.force) and fname_out.exists():
-        print(f"File {fname_out} exists, skipping {f}")
+        print(f"{cpr}: File {fname_out} exists, skipping {f}")
         continue
 
-    print(f"Processing file {f}")
+    print(f"{cpr}: Processing file {f}")
     t0 = time.time()
     in_data = []
     #alldata = list(io_lib.read_protobuf_zstd(f, gtfs_realtime_pb2.VehiclePosition))
