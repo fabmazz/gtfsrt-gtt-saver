@@ -39,7 +39,7 @@ def create_mparser():
     parser.add_argument("--no-data", action="store_true",dest="no_data", help="Do not download additional data")
     parser.add_argument("-j","--journal", dest="journal",action="store_true", help="Save log with systemd journal")
     parser.add_argument("-lf","--logfile", dest="logfile", default="", help="File to save log to")
-    parser.add_argument("--save-folder", default="", dest="savefolder", help="Folder where to save the raw data to")
+    parser.add_argument("--save-folder", default="data", dest="savefolder", help="Folder where to save the raw data to")
 
     return parser
 
