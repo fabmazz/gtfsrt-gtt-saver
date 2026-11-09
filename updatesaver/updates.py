@@ -12,7 +12,7 @@ from pathlib import Path
 import datetime
 import time
 
-from typing import Iterable, Union, final
+from typing import Iterable, Union, final, Any
 import urllib.error
 import http.client
 import requests
@@ -211,8 +211,8 @@ class DataSaver:
 
         #self.patterns_lock = Lock()
         #self.trips_lock = Lock()
-        self.patternWriter = DataCollector("patterns", dict())
-        self.tripWriter = DataCollector("trips", list())
+        self.patternWriter: DataCollector[dict[str, Any]] = DataCollector("patterns", dict())
+        self.tripWriter: DataCollector[list[Any]] = DataCollector("trips", list())
 
         self.patterns_future = []
         self.trips_future = []
@@ -282,7 +282,7 @@ class DataSaver:
         self.updates_out = []
         conf = self.config
         # change the file name
-        self.file_save_ups = io_lib.make_filename(conf.data_folder, conf.BASE_NAME_OUT)
+        self.file_save_ups = io_lib.make_filename(conf.data_folder, conf.BASE_NAME_OUT, "updates")
         # change the writer
         self.logger.info(f"Emptied the updates, changed saving file to {self.file_save_ups}")
 
