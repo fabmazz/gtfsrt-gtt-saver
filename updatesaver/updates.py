@@ -31,6 +31,7 @@ from logging import Logger
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from .gtfs_realtime_pb2 import VehiclePosition
+from google.protobuf.message import DecodeError
 from .protowriter import CompressedProtobufWriter
 
 get_time_now = lambda: datetime.datetime.now()
@@ -105,36 +106,52 @@ class Update:
 
 Result = namedtuple("Result", ["data","error"])
 
-def get_parse_updates(logger=None,session=None, ntries=40):
-    gotit = False
-    count=0
-    data = None
-    while (not gotit and count<ntries):
+def get_parse_updates(logger=None, session=None, ntries=4):
+    for attempt in range(ntries):
         try:
             data = gtt_updates.get_updates(session=session)
-            gotit = True
-        except urllib.error.HTTPError as e:
-            logdebug(logger,"Got "+e.msg+" , Retrying")
-        except http.client.RemoteDisconnected as e:
-            logdebug(logger,"Remote disconnected, Retrying")
-        except Exception as ex:
-            logdebug(logger,f"Generic error: {ex}, retrying")
-        finally:
-            count+=1
 
-    if not gotit:
-        warn(f"Cannot get an update after {ntries} trials")
-        logdebug(logger,f"Cannot get an update after {ntries} trials")
-        return Result(tuple(),"TRIALOUT")
+            # Materializza subito: gli errori di conversione avvengono qui.
+            updates = tuple(Update(item) for item in data.entity)
 
-    #keys = data.keys()
-    #if len(keys)>2 or "header" not in keys or "entity" not in keys:
-    #    logdebug(logger,keys)
-    try:
-        return Result((Update(d) for d in data.entity), error=None)
-    except Exception as e:
-        logdebug(logger, f"Cannot get entity, error: {e}")
-        return Result(tuple(),error="EMPTY")
+            if not updates:
+                return Result(tuple(), error="EMPTY")
+
+            return Result(updates, error=None)
+
+        except requests.exceptions.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+
+            # In genere non ha senso ritentare errori client, come 401 o 404.
+            retryable = status in (408, 429) or (
+                status is not None and 500 <= status < 600
+            )
+
+            if not retryable:
+                logdebug(logger, f"HTTP error {status}: {exc}")
+                return Result(tuple(), error="HTTP")
+
+            logdebug(logger, f"HTTP error {status}, retrying: {exc}")
+
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+            logdebug(logger, f"Temporary connection error, retrying: {exc}")
+
+        except DecodeError as exc:
+            logdebug(logger, f"Invalid protobuf response: {exc}")
+            return Result(tuple(), error="PARSE")
+
+        except Exception as exc:
+            # Meglio non nascondere errori inattesi come se fossero sempre
+            # problemi di rete.
+            logdebug(logger, f"Unexpected error: {exc}")
+            return Result(tuple(), error="ERROR")
+
+        if attempt < ntries - 1:
+            delay = 1
+            time.sleep(delay)
+
+    logdebug(logger, f"Cannot get an update after {ntries} trials")
+    return Result(tuple(), error="TRIALOUT")
 
 """    
     if data is None or data.:
@@ -461,7 +478,7 @@ class DataSaver:
             if self.up_pinger:
                 self.up_pinger.ping_if_needed()
             try:
-                newresult = get_parse_updates(self.logger)
+                newresult = get_parse_updates(self.logger, self.m_session)
 
                 isdown = newresult.error is not None
                 self.downTracker.record(isdown)
@@ -470,7 +487,7 @@ class DataSaver:
                     self.last_up_t = int(time.time())
                     if self.gtfs_pinger != None:
                         self.gtfs_pinger.ping_if_needed()
-                elif newresult.error == "TRIALOUT":
+                elif newresult.error == "TRIALOUT" or newresult.error == "HTTP":
                     self.logger.info("Remake session and retry")
                     self.reset_session()
                 else:

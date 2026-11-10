@@ -24,6 +24,7 @@ def get_updates(session:Union[requests.Session,None]=None):
         c = session.get(URL)
     else:
         c = requests.get(URL)
+    c.raise_for_status()
     #req = urllib.request.urlopen(URL)
     #data = req.read()
     proto_obj.ParseFromString(c.content)
