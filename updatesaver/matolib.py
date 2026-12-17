@@ -5,19 +5,17 @@
 import requests
 import json
 import time
+from typing import Union
 
 
 URL="https://mapi.5t.torino.it/routing/v1/routers/mat/index/graphql"
 PARAMS = {
 	"Content-Type": "application/json; charset=utf-8",
-	#"Referer": "https://www.muoversiatorino.it/",
-	#"Origin": "https://www.muoversiatorino.it",
-	#"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/67",
 	"DNT" : "1",
 	"Host": "mapi.5t.torino.it",
 
 }
-def make_request(operationName, variables, query, session:requests.session=None):
+def make_request(operationName, variables, query, session:Union[requests.Session, None]=None):
     qar={"operationName":operationName,
     "variables":variables,"query":query}
      
