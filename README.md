@@ -1,3 +1,23 @@
+# GTFS Realtime positions saver for GTT
+
+This repository contains an executable python script for polling the GTT GTFS Realtime API for vehicle positions and save them incrementally. How to run:
+```
+python saveupdates.py
+```
+Additional arguments:
+- `-lf`, `--logfile` + file name saves the log to the specified file, with rotation
+- `-j`, `--journal` saves the log in the linux systemd journal (needs the `systemd` library to be installed)
+- `--no-data` will skip the download of trips and patterns from MaTO
+
+Also, include a `monitoring.json` file in this folder to report the data collection status using [healthchecks.io](https://healthchecks.io)-like ping URLs:
+```json
+{
+	"url_ping": "https://hc-ping.com/id1",
+	"url_gtt_gtfs_ping": "https://hc-ping.com/id2"
+}
+```
+The `url_ping` is the one to ping to report that the script is running correctly; the `url_gtt_gtfs_ping` is the one for reporting that  GTFS Realtime service is actually sending data.
+
 ## License
 
 This project is licensed under the **LGPL-3.0**.
